@@ -5,7 +5,17 @@
 
 **A local GPU scheduler that puts your workloads first.** Explore how background jobs can yield to games, media and inference without interrupting work that needs protection.
 
-GPUHarvest is an early Rust prototype. The scheduler runs against simulated devices. A separate Linux diagnostic can read NVIDIA telemetry on demand. There is no live workload execution, mining, tuning or cloud service.
+GPUHarvest is a Rust development preview. Monitor real NVIDIA GPUs on Linux and try scheduling policies with synthetic workloads on Linux, macOS or Windows. Live monitoring is read-only. No miner, tuning service or cloud account is required.
+
+## Choose a mode
+
+| Command | What opens |
+| --- | --- |
+| `cargo run --locked -- monitor` | A Linux dashboard with per-GPU power, temperature, utilization, VRAM, video engines and process counts. The last minute stays in memory. |
+| `cargo run --locked -- serve` | A hardware-independent viewer for the handoff replay and mining lab. |
+| `cargo run --locked -- compare` | A one-day comparison of two fictional mining profiles per simulated GPU, printed as JSON. |
+
+Both viewers use [127.0.0.1:8787](http://127.0.0.1:8787) by default. Run one at a time or pass `--port`. See the [monitor guide](docs/monitoring.md) for remote viewing over SSH and an optional hardware check.
 
 ## Try the handoff
 
@@ -31,6 +41,14 @@ cargo run --locked -- replay examples/handoff.json
 cargo run --locked -- --dry-run request render --profile inference --gpus sim-0,sim-1 --memory-mib 8192
 ```
 
+## Simulate a mining decision
+
+Open **Mining lab** and raise the tariff to 10 THB/kWh. Both fictional devices should stay idle. Reset the example, then simulate a protected owner workload on one GPU. The other GPU makes its own independent choice.
+
+![Synthetic costs and profile choices for two simulated GPUs](docs/mining-lab.png)
+
+[Review the comparison rules](docs/usage.md#mining-lab) or edit the [fixture](examples/mining.json). There is no connection to a pool or wallet, and no workload is started.
+
 ## What works today
 
 | Capability | Behavior |
@@ -42,13 +60,13 @@ cargo run --locked -- --dry-run request render --profile inference --gpus sim-0,
 | Local tools | CLI, scenario viewer and an optional bearer-authenticated simulation API. |
 | Linux diagnostic | `cargo run --locked -- inspect` reads one sample from `/usr/bin/nvidia-smi`. Output contains device UUIDs. Redact before sharing. |
 
-The simulator uses two synthetic 16 GiB devices. The diagnostic was exercised on Linux x86-64 with two RTX 5060 Ti cards. Its readings never enter the scheduler. Hardware support beyond that check is unverified.
+The simulator uses two synthetic 16 GiB devices. The NVML monitor was tested on Linux x86-64 with two RTX 5060 Ti cards. The hardware check matched both devices to the independent diagnostic by UUID, model, memory and power limit. Live readings never enter the simulator. Other hardware remains unverified.
 
 ## Where to go next
 
 - [CLI walkthrough and local API](docs/usage.md) · Run a reservation, simulate a fault and verify recovery.
 - [Architecture decision](docs/adr/0001-simulator.md) · Review the scheduling and safety boundaries.
-- [Roadmap](docs/roadmap.md) · See the path toward live monitoring and owner-approved automation.
+- [Roadmap](docs/roadmap.md) · See the remaining work toward owner-approved automation.
 - [Contributing](CONTRIBUTING.md) · Add a reproducible scenario or test a safety property.
 - [Security](SECURITY.md) · Report a vulnerability privately.
 

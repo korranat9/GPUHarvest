@@ -95,8 +95,9 @@ button:disabled {
   opacity: 0.45;
   cursor: default;
 }
-#setup {
-  margin-left: auto;
+.brand {
+  color: inherit;
+  text-decoration: none;
 }
 .heading,
 .row {
@@ -378,5 +379,25 @@ output {
   }
   td:nth-child(5)::before {
     content: "Reason · ";
+  }
+}
+.sim-link {
+  color: var(--green);
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 600;
+}
+#setup {
+  margin-left: 0;
+}
+@media (max-width: 520px) {
+  nav {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 70px;
+    padding: 10px 0;
+  }
+  .sim-link {
+    font-size: 12px;
   }
 }

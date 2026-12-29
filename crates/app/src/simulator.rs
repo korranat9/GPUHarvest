@@ -27,6 +27,7 @@ impl WorkloadObserver for Simulator {
     }
 }
 
+pub const MINING: &str = include_str!("../../../examples/mining.json");
 pub const DEMO: &str = include_str!("../../../examples/handoff.json");
 
 pub fn replay(events: &[Event]) -> anyhow::Result<Vec<Snapshot>> {
@@ -48,4 +49,14 @@ fn replay_is_deterministic_and_waits_for_both_drains() {
     assert_eq!(frames[5].leases["inference"].status, Status::Pending);
     assert_eq!(frames[6].leases["inference"].status, Status::Granted);
     assert_eq!(frames[9].leases["inference"].status, Status::Released);
+}
+
+#[test]
+fn mining_fixture_compares_each_card_independently() {
+    let scenario: gpuharvest_core::economics::Scenario = serde_json::from_str(MINING).unwrap();
+    let decisions = scenario.evaluate().unwrap();
+    assert_eq!(decisions[0].selected.as_deref(), Some("Cobalt"));
+    assert_eq!(decisions[0].estimates[0].net_milli_thb, 8138);
+    assert_eq!(decisions[1].selected.as_deref(), Some("Amber"));
+    assert_eq!(decisions[1].estimates[0].net_milli_thb, 8862);
 }

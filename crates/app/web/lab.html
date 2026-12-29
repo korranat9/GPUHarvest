@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GPUHarvest · Mining lab</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/dashboard.css" />
+    <script defer src="/lab.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <strong
+          ><svg width="30" height="32" viewBox="0 0 30 32" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M1 9 14 2v7L1 16zm0 11 13-7v7L1 27zm16-7 12-7v7l-12 7zm0 11 12-7v7l-12 7z"
+            /></svg
+          >GPUHarvest</strong
+        >
+        <div class="tabs">
+          <a href="/">Overview</a><a href="/simulator">Handoff</a
+          ><a aria-current="page" href="/lab">Mining lab</a>
+        </div>
+      </nav>
+    </header>
+    <main>
+      <div class="heading">
+        <div>
+          <small>Simulation · Fictional inputs</small>
+          <h1>Mining lab</h1>
+        </div>
+        <button id="reset">Reset example</button>
+      </div>
+      <p>
+        Compare two hypothetical profiles for the next 24 hours. No live GPU,
+        pool or wallet data is used. Nothing runs on your cards.
+      </p>
+      <form class="panel controls">
+        <label
+          >Tariff (THB/kWh)<input
+            type="number"
+            required
+            min="0"
+            max="1000"
+            step="0.001"
+            id="rate"
+            value="4.300"
+        /></label>
+        <label
+          >Scenario<select id="condition">
+            <option value="ready">Both available</option>
+            <option value="external">Owner using GPU 0</option>
+            <option value="hot">GPU 1 too hot</option>
+            <option value="stale">Expired quote</option>
+            <option value="paused">Manual pause</option>
+            <option value="dwell">Recent switch</option>
+          </select></label
+        >
+        <label
+          >Revenue multiplier<select id="multiplier">
+            <option value="100">Baseline</option>
+            <option value="50">−50%</option>
+            <option value="125">+25%</option>
+          </select></label
+        >
+      </form>
+      <section class="grid" id="decisions" aria-live="polite"></section>
+      <section class="panel" id="note">
+        <h2>How the comparison works</h2>
+        <p>
+          Both simulated GPUs start on Amber. Net estimates subtract fees,
+          incremental electricity and a one-time switching cost from gross
+          revenue. All amounts are in THB for 24 hours.
+        </p>
+        <p>
+          Switching requires 10 minutes on the current profile and a gain above
+          both 5% and 1 THB. Protection, stale prices and losses override that
+          wait.
+        </p>
+      </section>
+      <footer>Synthetic estimates · No mining or payouts</footer>
+    </main>
+  </body>
+</html>

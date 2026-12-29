@@ -1,4 +1,5 @@
 //! Pure transitions for exclusive, whole-device leases. Time advances only by event.
+pub mod economics;
 mod planner;
 
 use serde::{Deserialize, Serialize};

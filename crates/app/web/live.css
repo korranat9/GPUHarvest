@@ -1,0 +1,263 @@
+[hidden] {
+  display: none !important;
+}
+.tabs {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+nav .tabs {
+  margin-left: auto;
+}
+.tabs a,
+.tabs button {
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 7px;
+  color: #536761;
+  font-size: 14px;
+  font-weight: 550;
+  text-decoration: none;
+}
+.tabs a:hover,
+.tabs button:hover {
+  background: #eef3f0;
+}
+.tabs [aria-current],
+.tabs [aria-pressed="true"] {
+  color: var(--green);
+  background: #e2f3eb;
+}
+.refresh,
+#legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  font: 13px var(--mono);
+  color: #536761;
+}
+#status,
+.tag {
+  padding: 5px 10px;
+  font: 600 12px var(--mono);
+  border-radius: 20px;
+}
+#status {
+  background: #ffedda;
+  color: #794113;
+}
+#status.connected {
+  background: #d5f6e3;
+  color: var(--green);
+}
+#status::before {
+  content: "●";
+  margin-right: 6px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 16px;
+}
+article {
+  padding: 20px 24px;
+}
+article h2 {
+  font-size: 25px;
+  margin: 4px 0 14px;
+}
+.tag {
+  color: #defdec;
+  background: #254d43;
+}
+dl {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 0;
+}
+dt {
+  font-size: 13px;
+  color: #516660;
+}
+article dt {
+  color: #b7d5cb;
+}
+dd {
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-weight: 550;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
+}
+article dd {
+  font-size: 22px;
+  letter-spacing: -0.8px;
+}
+.memory {
+  margin-top: 18px;
+}
+meter {
+  margin-top: 8px;
+}
+.panel {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: white;
+  padding: 20px 24px;
+}
+#offline {
+  margin: 26px auto;
+}
+.chart {
+  margin: 18px 0 24px;
+}
+.chart .tabs {
+  padding: 3px;
+  background: #f4f7f6;
+  border-radius: 8px;
+}
+.chart button {
+  background: transparent;
+  font-size: 13px;
+}
+.chart [aria-pressed="true"] {
+  background: white;
+  box-shadow: 0 1px 4px #09241f20;
+}
+#legend {
+  margin: 8px 0 12px;
+  gap: 22px;
+  white-space: pre;
+  font-size: 12px;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 165px;
+}
+#activity {
+  margin-top: 12px;
+}
+.protection b {
+  margin-right: 10px;
+  font: 600 13px var(--mono);
+}
+.protection strong {
+  font-size: 15px;
+}
+.protection p {
+  font-size: 14px;
+  margin: 6px 0 14px;
+}
+.controls {
+  display: flex;
+  align-items: end;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.controls label {
+  flex: 1;
+  min-width: 170px;
+  font-size: 14px;
+  margin: 0;
+}
+.controls select,
+.controls input {
+  font: inherit;
+  display: block;
+  width: 100%;
+  padding: 10px;
+  margin: 6px 0 0;
+  background: #f6f8f6;
+  border: 1px solid #bed1ca;
+  color: #14372e;
+  border-radius: 7px;
+  height: 42px;
+}
+.result h2 {
+  font-size: 26px;
+  margin: 7px 0 0;
+}
+.result p {
+  min-height: 44px;
+}
+.result section {
+  border-top: 1px solid var(--line);
+  padding: 15px 0;
+}
+.result dl {
+  margin-top: 10px;
+}
+.result b {
+  color: var(--green);
+}
+#note {
+  margin-top: 18px;
+}
+#note p {
+  margin-bottom: 0;
+}
+@media (max-width: 760px) {
+  nav {
+    flex-wrap: wrap;
+    height: auto;
+    gap: 10px;
+    padding: 14px 0;
+  }
+  nav .tabs {
+    margin-left: 0;
+  }
+  .tabs a,
+  .tabs button {
+    font-size: 13px;
+    padding: 8px;
+  }
+  .chart .row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .panel,
+  article {
+    padding: 16px;
+  }
+  .heading {
+    gap: 10px;
+  }
+  h2 {
+    font-size: 18px;
+  }
+  #driver {
+    font-size: 10px;
+  }
+  #legend {
+    font-size: 11px;
+    gap: 10px;
+    white-space: normal;
+  }
+  article dd {
+    font-size: 18px;
+  }
+  dt {
+    font-size: 12px;
+  }
+  dd {
+    font-size: 15px;
+  }
+  .controls {
+    gap: 12px;
+  }
+}
+@media (max-width: 430px) {
+  dl {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .protection strong {
+    font-size: 13px;
+  }
+  .chart button {
+    font-size: 12px;
+  }
+}

@@ -48,7 +48,7 @@ The last command returns a pending request with reason `unsafe_device`. A ready 
 
 ## Loopback API
 
-`serve` binds only to IPv4 loopback. Its default mode exposes only static assets, `GET /healthz`, `GET /api/v1/demo` and stateless `POST /api/v1/onboarding/validate` for a policy draft. The viewer always shows the bundled scenario.
+`serve` binds only to IPv4 loopback. Its default mode exposes static assets, the simulation routes, `GET /healthz`, `GET /api/v1/demo` and stateless `POST /api/v1/onboarding/validate` for a policy draft. The handoff viewer always shows the bundled replay.
 
 For a local single-operator session, set a random token of at least 32 printable ASCII characters without spaces. This enables the following routes on the selected simulator journal. The token grants full simulator access. Keep it out of command history and logs.
 
@@ -72,3 +72,22 @@ curl -H "Authorization: Bearer $GPUHARVEST_TOKEN" -H 'Content-Type: application/
 | `POST /api/v1/events` | Commit one event and return the snapshot |
 
 The [event enum](../crates/core/src/lib.rs) defines accepted payloads. The body limit is 8 KiB. Invalid credentials return 401. Domain conflicts return 409. The API is experimental and has no remote access, user roles or production activation flow.
+
+## Mining lab
+
+Open [Mining lab](http://127.0.0.1:8787/lab) from either viewer. All devices, profiles, fees and revenues in the [example file](../examples/mining.json) are fictional. Change the tariff or select a fault to recalculate. You can also run the comparison offline.
+
+```sh
+cargo run --locked -- compare
+cargo run --locked -- compare examples/mining.json
+```
+
+The scenario describes a single 24-hour decision per device. Money fields use thousandths of a Thai baht (THB). For example, 4300 means 4.300 THB/kWh for the tariff. Each profile specifies gross revenue before fees, total fees in basis points, incremental wall power in watts and a one-time cost to enter that profile. Gross revenue is an input, not an inferred hashrate or live quote.
+
+1. Subtract fees, 24 hours of incremental energy and any transition cost. Round expenses up to the nearest thousandth of a baht.
+2. Return idle on pause, non-ready health, a quote age of at least 600 seconds or no positive net alternative.
+3. Retain a profitable incumbent until at least 600 seconds have passed and the net gain exceeds both 5% and 1 THB. A losing incumbent gets no waiting period. Break otherwise equal choices by profile name.
+
+The baseline selects Cobalt on `sim-0` and Amber on `sim-1`. A tariff of 10 THB/kWh leaves both idle. These are fixture outcomes. The lab never reads the live endpoint, writes the journal or launches a process.
+
+`GET /api/v1/simulation/mining` returns the bundled input. POST a scenario to the same path for a stateless comparison. Invalid scenarios receive HTTP 422. The 8 KiB request limit also applies here.

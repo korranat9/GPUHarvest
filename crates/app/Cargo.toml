@@ -1,6 +1,6 @@
 [package]
 name = "gpuharvest"
-description = "Local GPU scheduling simulator and dashboard"
+description = "Read-only GPU monitoring and local scheduling simulations"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -23,3 +23,6 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "net"]
 [dev-dependencies]
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nvml-wrapper = "0.13.0"

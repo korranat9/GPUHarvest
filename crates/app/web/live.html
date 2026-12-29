@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GPUHarvest · GPU overview</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/dashboard.css" />
+    <script defer src="/live.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <strong
+          ><svg width="30" height="32" viewBox="0 0 30 32" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M1 9 14 2v7L1 16zm0 11 13-7v7L1 27zm16-7 12-7v7l-12 7zm0 11 12-7v7l-12 7z"
+            /></svg
+          >GPUHarvest</strong
+        >
+        <div class="tabs">
+          <a aria-current="page" href="/">Live monitor</a
+          ><a href="/simulator">Handoff</a><a href="/lab">Mining lab</a>
+        </div>
+      </nav>
+    </header>
+    <main>
+      <div class="heading">
+        <div>
+          <small>NVIDIA NVML · Read only</small>
+          <h1>GPU overview</h1>
+        </div>
+        <div class="refresh">
+          <span id="clock"></span
+          ><span id="status" role="status">Connecting</span>
+        </div>
+      </div>
+      <section id="offline" class="panel" hidden>
+        <h2>Telemetry unavailable</h2>
+        <p>
+          Waiting for a fresh sample from every GPU. Check the driver and
+          connection. Retrying automatically.
+        </p>
+      </section>
+      <div id="content" hidden>
+        <section
+          id="cards"
+          class="grid"
+          aria-label="Live graphics cards"
+        ></section>
+        <section class="panel chart">
+          <div class="row">
+            <h2 id="chart-heading">Power draw</h2>
+            <div class="tabs" aria-label="Chart metric">
+              <button data-metric="power_mw" aria-pressed="true">Power</button>
+              <button data-metric="gpu_percent" aria-pressed="false">
+                GPU use
+              </button>
+              <button data-metric="temperature_c" aria-pressed="false">
+                Temperature
+              </button>
+            </div>
+          </div>
+          <div id="legend"></div>
+          <canvas aria-label="Last minute of GPU readings" role="img"></canvas>
+        </section>
+        <div class="row">
+          <h2>Workload protection</h2>
+          <small id="driver"></small>
+        </div>
+        <section
+          id="activity"
+          class="grid"
+          aria-label="Activity and safety"
+        ></section>
+      </div>
+      <footer>
+        One sample per second · No workload control · No telemetry uploads
+      </footer>
+    </main>
+    <template id="device">
+      <article>
+        <div class="row"><small></small><span class="tag"></span></div>
+        <h2></h2>
+        <dl class="numbers"></dl>
+        <div class="row memory"><span>VRAM</span><span></span></div>
+        <meter aria-label="VRAM used"></meter>
+      </article>
+    </template>
+  </body>
+</html>

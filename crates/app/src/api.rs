@@ -50,9 +50,136 @@ async fn authorize(State(expected): State<String>, request: Request, next: Next)
     next.run(request).await
 }
 
+#[cfg(target_os = "linux")]
+pub async fn monitor(port: u16) -> Result<()> {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    let feed = crate::telemetry::start()?;
+    eprintln!(
+        "Read-only NVIDIA monitor at http://{}",
+        listener.local_addr()?
+    );
+    axum::serve(listener, monitor_router(feed)).await?;
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn monitor_router(feed: crate::telemetry::Feed) -> Router {
+    let app = public_routes()
+        .route("/", get(async || Html(include_str!("../web/live.html"))))
+        .route(
+            "/live.js",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../web/live.js"),
+                )
+            }),
+        )
+        .route(
+            "/api/v1/telemetry",
+            get(move |headers: axum::http::HeaderMap| async move {
+                // Reject cross-site requests, including DNS rebinding. No CORS or cookies.
+                let host = headers
+                    .get(header::HOST)
+                    .and_then(|h| h.to_str().ok())
+                    .and_then(|s| s.parse::<axum::http::uri::Authority>().ok());
+                if !matches!(
+                    host.as_ref().map(|h| h.host()),
+                    Some("127.0.0.1" | "localhost")
+                ) || headers.get("x-gpuharvest").is_none_or(|v| v != "monitor")
+                {
+                    return StatusCode::FORBIDDEN.into_response();
+                }
+                match feed.latest() {
+                    Some(sample) => Json(sample).into_response(),
+                    None => (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        Json(serde_json::json!({"error":"telemetry_unavailable"})),
+                    )
+                        .into_response(),
+                }
+            }),
+        );
+    with_headers(app)
+}
+
 fn router(control: Option<(Store, String)>) -> Router {
-    let mut app = Router::new()
-        .route("/", get(async || Html(include_str!("../web/index.html"))))
+    let mut app = public_routes().route("/", get(async || Html(include_str!("../web/index.html"))));
+    if let Some((store, token)) = control {
+        let private = Router::new()
+            .route(
+                "/api/v1/status",
+                get(async |State(store): State<Store>| respond(store.run(None, true).await)),
+            )
+            .route(
+                "/api/v1/events",
+                post(
+                    async |State(store): State<Store>, Json(event): Json<Event>| {
+                        respond(store.run(Some(event), false).await)
+                    },
+                ),
+            )
+            .route(
+                "/api/v1/preview",
+                post(
+                    async |State(store): State<Store>, Json(event): Json<Event>| {
+                        respond(store.run(Some(event), true).await)
+                    },
+                ),
+            )
+            .layer(middleware::from_fn_with_state(token, authorize))
+            .with_state(store);
+        app = app.merge(private);
+    }
+    with_headers(app)
+}
+
+fn public_routes() -> Router {
+    Router::new()
+        .route("/lab", get(async || Html(include_str!("../web/lab.html"))))
+        .route(
+            "/lab.js",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../web/lab.js"),
+                )
+            }),
+        )
+        .route(
+            "/dashboard.css",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "text/css")],
+                    include_str!("../web/live.css"),
+                )
+            }),
+        )
+        .route(
+            "/api/v1/simulation/mining",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "application/json")],
+                    simulator::MINING,
+                )
+            })
+            .post(
+                async |Json(scenario): Json<gpuharvest_core::economics::Scenario>| match scenario
+                    .evaluate()
+                {
+                    Ok(decisions) => Json(decisions).into_response(),
+                    Err(message) => (
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        Json(serde_json::json!({"error":message})),
+                    )
+                        .into_response(),
+                },
+            ),
+        )
+        .route(
+            "/simulator",
+            get(async || Html(include_str!("../web/index.html"))),
+        )
         .route(
             "/style.css",
             get(async || {
@@ -90,33 +217,10 @@ fn router(control: Option<(Store, String)>) -> Router {
                     serde_json::from_str(simulator::DEMO).expect("bundled scenario");
                 Json(simulator::replay(&events).expect("valid bundled scenario"))
             }),
-        );
-    if let Some((store, token)) = control {
-        let private = Router::new()
-            .route(
-                "/api/v1/status",
-                get(async |State(store): State<Store>| respond(store.run(None, true).await)),
-            )
-            .route(
-                "/api/v1/events",
-                post(
-                    async |State(store): State<Store>, Json(event): Json<Event>| {
-                        respond(store.run(Some(event), false).await)
-                    },
-                ),
-            )
-            .route(
-                "/api/v1/preview",
-                post(
-                    async |State(store): State<Store>, Json(event): Json<Event>| {
-                        respond(store.run(Some(event), true).await)
-                    },
-                ),
-            )
-            .layer(middleware::from_fn_with_state(token, authorize))
-            .with_state(store);
-        app = app.merge(private);
-    }
+        )
+}
+
+fn with_headers(app: Router) -> Router {
     app.layer(DefaultBodyLimit::max(8192))
         .layer(middleware::from_fn(async |request: Request, next: Next| {
             let mut response = next.run(request).await;
@@ -151,6 +255,30 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn offline_lab_is_stateless_and_has_no_live_endpoint() -> Result<()> {
+        let app = router(None);
+        let response = app
+            .clone()
+            .oneshot(Request::get("/api/v1/telemetry").body(Body::empty())?)
+            .await?;
+        assert_eq!(response.status(), 404);
+        for (input, status) in [
+            (simulator::MINING, 200),
+            (
+                r#"{"devices":[],"tariff_milli_thb_kwh":0,"paused":false,"quote_age_s":0}"#,
+                422,
+            ),
+        ] {
+            let req = Request::post("/api/v1/simulation/mining")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(input))?;
+            let response = app.clone().oneshot(req).await?;
+            assert_eq!(response.status(), status);
+        }
+        Ok(())
+    }
 
     #[tokio::test]
     async fn control_requires_auth_and_preview_never_commits() -> Result<()> {

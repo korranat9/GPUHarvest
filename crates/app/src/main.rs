@@ -3,6 +3,8 @@ mod api;
 mod inspect;
 mod simulator;
 mod store;
+#[cfg(any(target_os = "linux", test))]
+mod telemetry;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -12,7 +14,10 @@ use std::path::PathBuf;
 use store::Store;
 
 #[derive(Parser)]
-#[command(version, about = "GPUHarvest • local GPU scheduling simulator")]
+#[command(
+    version,
+    about = "GPUHarvest • GPU monitoring and scheduling simulations"
+)]
 struct Cli {
     /// Simulator journal (SQLite).
     #[arg(long, default_value = "gpuharvest.db", global = true)]
@@ -32,6 +37,10 @@ enum Command {
     Replay {
         file: Option<PathBuf>,
     },
+    /// Compare fictional background profiles over a simulated 24-hour horizon.
+    Compare {
+        file: Option<PathBuf>,
+    },
     /// Show the current simulation and decision reasons.
     Status,
     /// List simulated devices.
@@ -39,6 +48,12 @@ enum Command {
     /// Read real GPU telemetry once via /usr/bin/nvidia-smi (Linux only).
     #[cfg(target_os = "linux")]
     Inspect,
+    /// Read NVIDIA telemetry continuously and host a loopback dashboard.
+    #[cfg(target_os = "linux")]
+    Monitor {
+        #[arg(long, default_value_t = 8787)]
+        port: u16,
+    },
     /// Start the local scenario viewer and optional authenticated simulator API.
     Serve {
         #[arg(long, default_value_t = 8787)]
@@ -113,6 +128,14 @@ async fn main() -> Result<()> {
             );
             return Ok(());
         }
+        Command::Compare { file } => {
+            let json = match file {
+                Some(path) => std::fs::read_to_string(path)?,
+                None => simulator::MINING.into(),
+            };
+            let scenario: gpuharvest_core::economics::Scenario = serde_json::from_str(&json)?;
+            return print_json(&scenario.evaluate().map_err(anyhow::Error::msg)?);
+        }
         Command::Replay { file } => {
             let json = match file {
                 Some(path) => std::fs::read_to_string(path)?,
@@ -123,6 +146,11 @@ async fn main() -> Result<()> {
         }
         #[cfg(target_os = "linux")]
         Command::Inspect => return print_json(&inspect::read()?),
+        #[cfg(target_os = "linux")]
+        Command::Monitor { port } => {
+            anyhow::ensure!(!dry_run, "monitor requires live hardware access");
+            return api::monitor(port).await;
+        }
         Command::Serve { port } => {
             anyhow::ensure!(!dry_run, "serve does not support --dry-run");
             return api::serve(port, &db).await;

@@ -11,5 +11,6 @@ Use [GitHub private vulnerability reporting](https://github.com/korranat9/GPUHar
 - Run as an unprivileged user. Keep the loopback viewer local. Do not expose it through a public proxy.
 - The optional API uses one bearer credential for all simulation actions. Stop the server and change the token to rotate it. The browser viewer never needs the credential.
 - Treat scenario files and SQLite journals as trusted local inputs. Use short fixtures. Resource consumption grows with history.
+- The Linux monitor exposes aggregate GPU metrics to local clients. Its loopback Host and custom header checks do not authenticate local processes. Use only on trusted hosts. The monitor has no control routes and never serves raw process IDs or UUIDs.
 - The Linux diagnostic invokes a fixed system utility and prints hardware identifiers. Redact output before sharing. It is unavailable through HTTP.
 - No component downloads or launches miners, accepts shell commands, changes clocks or power limits, or transfers funds.

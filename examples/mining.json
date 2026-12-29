@@ -1,0 +1,21 @@
+{
+  "tariff_milli_thb_kwh": 4300,
+  "quote_age_s": 30,
+  "paused": false,
+  "devices": [
+    {
+      "id": "sim-0", "health": "ready", "current": "Amber", "dwell_s": 900,
+      "profiles": [
+        {"name":"Amber","gross_milli_thb_day":18000,"fee_bps":200,"incremental_w":110,"switch_milli_thb":350},
+        {"name":"Cobalt","gross_milli_thb_day":23800,"fee_bps":300,"incremental_w":140,"switch_milli_thb":500}
+      ]
+    },
+    {
+      "id": "sim-1", "health": "ready", "current": "Amber", "dwell_s": 900,
+      "profiles": [
+        {"name":"Amber","gross_milli_thb_day":20100,"fee_bps":200,"incremental_w":105,"switch_milli_thb":350},
+        {"name":"Cobalt","gross_milli_thb_day":22400,"fee_bps":300,"incremental_w":145,"switch_milli_thb":500}
+      ]
+    }
+  ]
+}

@@ -35,3 +35,5 @@ jobs:
         run: cargo test --locked --workspace
       - name: Exercise handoff
         run: cargo run --locked -- doctor
+      - name: Compare simulated mining profiles
+        run: cargo run --locked -- compare examples/mining.json

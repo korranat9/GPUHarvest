@@ -5,12 +5,12 @@ use std::collections::BTreeSet;
 
 #[derive(Debug, Serialize)]
 pub struct Reading {
-    uuid: String,
-    model: String,
+    pub(crate) uuid: String,
+    pub(crate) model: String,
     driver: String,
-    memory_total_mib: Option<u32>,
+    pub(crate) memory_total_mib: Option<u32>,
     memory_used_mib: Option<u32>,
-    power_limit_w: Option<f32>,
+    pub(crate) power_limit_w: Option<f32>,
     temperature_c: Option<i32>,
     utilization_percent: Option<u8>,
 }
