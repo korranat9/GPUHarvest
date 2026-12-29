@@ -53,6 +53,7 @@ struct Card {
 #[derive(Clone, Debug, Serialize)]
 struct Point {
     at_ms: u64,
+    memory_used_mib: Option<u64>,
     power_mw: Option<u32>,
     gpu_percent: Option<u32>,
     temperature_c: Option<u32>,
@@ -64,6 +65,10 @@ pub struct Sample {
     sampled_at_ms: u64,
     driver: String,
     devices: Vec<Card>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trial: Option<crate::trial_state::View>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trial_unavailable: Option<bool>,
 }
 
 #[derive(Default)]
@@ -142,6 +147,7 @@ impl Fleet {
             }
             track.history.push_back(Point {
                 at_ms,
+                memory_used_mib: metrics.memory_used_mib,
                 power_mw: metrics.power_mw,
                 gpu_percent: metrics.gpu_percent,
                 temperature_c: metrics.temperature_c,
@@ -160,6 +166,8 @@ impl Fleet {
             sampled_at_ms: at_ms,
             driver,
             devices,
+            trial: None,
+            trial_unavailable: None,
         })
     }
 }
@@ -181,7 +189,10 @@ impl Feed {
 }
 
 #[cfg(target_os = "linux")]
-fn collect(mut read: impl FnMut() -> Result<(Vec<Reading>, String)> + Send + 'static) -> Feed {
+fn collect(
+    trial: Option<crate::trial_state::storage::State>,
+    mut read: impl FnMut() -> Result<(Vec<Reading>, String)> + Send + 'static,
+) -> Feed {
     let (tx, rx) = watch::channel(None);
     std::thread::spawn(move || {
         let mut fleet = Fleet::default();
@@ -193,7 +204,14 @@ fn collect(mut read: impl FnMut() -> Result<(Vec<Reading>, String)> + Send + 'st
                 .as_millis() as u64;
             let sample = read().and_then(|(rows, driver)| {
                 ensure!(start.elapsed() < STALE, "slow hardware scan");
-                fleet.update(rows, driver, at_ms)
+                let mut sample = fleet.update(rows, driver, at_ms)?;
+                if let Some(state) = &trial {
+                    match state.read() {
+                        Ok(view) => sample.trial = Some(view),
+                        Err(_) => sample.trial_unavailable = Some(true),
+                    }
+                }
+                Ok(sample)
             });
             let value = match sample {
                 Ok(sample) if start.elapsed() < STALE => Some((start, sample)),

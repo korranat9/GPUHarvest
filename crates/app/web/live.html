@@ -50,11 +50,44 @@
           class="grid"
           aria-label="Live graphics cards"
         ></section>
+        <section class="panel" id="trial" hidden aria-labelledby="trial-title">
+          <div class="row trial-head">
+            <h2 id="trial-title">CUDA handoff</h2>
+            <span id="trial-state" role="status"></span>
+          </div>
+          <p id="trial-info"></p>
+          <div id="stages"></div>
+          <div id="estimate" hidden>
+            <div class="row">
+              <strong id="totals"></strong>
+              <label
+                >THB/kWh
+                <input
+                  id="tariff"
+                  type="number"
+                  inputmode="decimal"
+                  step="any"
+                  min="0"
+                  max="1000"
+                  placeholder="Rate"
+                />
+              </label>
+              <output for="tariff" id="cost"></output>
+            </div>
+            <p>
+              Mean CUDA event time per batch. Estimated board energy includes
+              all clients during each run window. Excludes setup and drain.
+            </p>
+          </div>
+        </section>
         <section class="panel chart">
           <div class="row">
             <h2 id="chart-heading">Power draw</h2>
             <div class="tabs" aria-label="Chart metric">
               <button data-metric="power_mw" aria-pressed="true">Power</button>
+              <button data-metric="memory_used_mib" aria-pressed="false">
+                VRAM
+              </button>
               <button data-metric="gpu_percent" aria-pressed="false">
                 GPU use
               </button>

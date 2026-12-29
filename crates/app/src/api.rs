@@ -51,9 +51,9 @@ async fn authorize(State(expected): State<String>, request: Request, next: Next)
 }
 
 #[cfg(target_os = "linux")]
-pub async fn monitor(port: u16) -> Result<()> {
+pub async fn monitor(port: u16, show_trial: bool) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
-    let feed = crate::telemetry::start()?;
+    let feed = crate::telemetry::start(show_trial)?;
     eprintln!(
         "Read-only NVIDIA monitor at http://{}",
         listener.local_addr()?

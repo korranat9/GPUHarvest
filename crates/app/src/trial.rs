@@ -2,43 +2,42 @@
 mod guard;
 #[cfg(all(target_os = "linux", feature = "cuda-trial"))]
 pub mod linux;
+mod measure;
 
+use crate::trial_state::{Assignment, Job, Kernel, Stage};
 use anyhow::{Result, ensure};
 use gpuharvest_core::{
     Device, Event, HardwareProvider, Health, Lease, Profile, Request, Snapshot, Status,
     WorkloadObserver,
 };
-use serde::Serialize;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-enum Kernel {
-    Affine,
-    Transpose,
+impl Job {
+    fn id(self) -> &'static str {
+        match self {
+            Self::First => "first",
+            Self::Second => "second",
+            Self::Paired => "paired",
+            Self::ResumeFirst => "resume-first",
+            Self::ResumeSecond => "resume-second",
+        }
+    }
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
-struct Assignment {
-    gpu: u32,
-    kernel: Kernel,
-    lease: &'static str,
-    generation: u64,
-}
-
-#[derive(Serialize)]
-struct Stage {
-    assignments: [Assignment; 2],
+struct Measurements {
     verified_batches: [u32; 2],
-    drain_ms: u128,
+    mean_kernel_us: [f64; 2],
+    board_energy_mj: [u64; 2],
+    window_ms: u64,
 }
 
 trait Workers {
     /// Return after both placements have been checked and exercised.
     fn exercise(&mut self, assignments: &[Assignment; 2]) -> Result<()>;
     /// Require successful exits, checked results and restored device baselines.
-    fn drain(&mut self) -> Result<[u32; 2]>;
+    fn drain(&mut self) -> Result<Measurements>;
+    fn verified(&mut self, stage: &Stage) -> Result<()>;
 }
 
 struct Slots([(u32, u32); 2]);
@@ -93,16 +92,19 @@ fn handoff(mut slots: Slots, workers: &mut impl Workers) -> Result<Vec<Stage>> {
     let indices = slots.0.map(|(gpu, _)| gpu);
     ensure!(indices[0] != indices[1], "duplicate GPU");
     let mut state = Snapshot::new(&slots);
-    let background = &["first", "second"][..];
-    let owner = "paired";
-    let resumed = &["resume-first", "resume-second"][..];
+    let background = &[Job::First, Job::Second][..];
+    let owner = Job::Paired;
+    let resumed = &[Job::ResumeFirst, Job::ResumeSecond][..];
     let mut stages = Vec::new();
     let mut kernels = [Kernel::Affine, Kernel::Transpose];
 
     for ids in [background, &[owner], resumed] {
         if ids.len() == 2 {
             for (&id, gpu) in ids.iter().zip(indices) {
-                state = state.plan(&request(id, Profile::Background, &[gpu]), &Receipt(None))?;
+                state = state.plan(
+                    &request(id.id(), Profile::Background, &[gpu]),
+                    &Receipt(None),
+                )?;
             }
         }
         let placements = [ids[0], *ids.last().unwrap()];
@@ -110,10 +112,10 @@ fn handoff(mut slots: Slots, workers: &mut impl Workers) -> Result<Vec<Stage>> {
             gpu: indices[i],
             kernel: kernels[i],
             lease: placements[i],
-            generation: state.leases[placements[i]].generation,
+            generation: state.leases[placements[i].id()].generation,
         });
         for job in assignments {
-            let lease = &state.leases[job.lease];
+            let lease = &state.leases[job.lease.id()];
             ensure!(
                 lease.status == Status::Granted && lease.request.gpus.contains(&slot(job.gpu)),
                 "missing placement grant"
@@ -123,31 +125,39 @@ fn handoff(mut slots: Slots, workers: &mut impl Workers) -> Result<Vec<Stage>> {
         let start = Instant::now();
         if ids == background {
             state = state.plan(
-                &request(owner, Profile::Inference, &indices),
+                &request(owner.id(), Profile::Inference, &indices),
                 &Receipt(None),
             )?;
             ensure!(
-                state.leases[owner].status == Status::Pending,
+                state.leases[owner.id()].status == Status::Pending,
                 "premature grant"
             );
         } else {
             for &id in ids {
                 state = state.plan(
                     &Event::Release {
-                        id: id.into(),
-                        generation: state.leases[id].generation,
+                        id: id.id().into(),
+                        generation: state.leases[id.id()].generation,
                     },
                     &Receipt(None),
                 )?;
             }
         }
 
-        let draining: Vec<_> = ids.iter().map(|&id| state.leases[id].clone()).collect();
+        let draining: Vec<_> = ids
+            .iter()
+            .map(|&id| state.leases[id.id()].clone())
+            .collect();
         ensure!(
             draining.iter().all(|l| l.status == Status::Draining),
             "missing drain"
         );
-        let verified_batches = workers.drain()?;
+        let Measurements {
+            verified_batches,
+            mean_kernel_us,
+            board_energy_mj,
+            window_ms,
+        } = workers.drain()?;
         ensure!(!verified_batches.contains(&0), "no verified results");
         for lease in &draining {
             state = state.plan(
@@ -158,11 +168,16 @@ fn handoff(mut slots: Slots, workers: &mut impl Workers) -> Result<Vec<Stage>> {
                 &Receipt(Some(lease)),
             )?;
         }
-        stages.push(Stage {
+        let stage = Stage {
             assignments,
             verified_batches,
-            drain_ms: start.elapsed().as_millis(),
-        });
+            mean_kernel_us,
+            board_energy_mj,
+            window_ms,
+            drain_ms: start.elapsed().as_millis() as u64,
+        };
+        workers.verified(&stage)?;
+        stages.push(stage);
         kernels.swap(0, 1);
     }
     ensure!(
@@ -190,11 +205,21 @@ mod tests {
             self.starts += 1;
             Ok(())
         }
-        fn drain(&mut self) -> Result<[u32; 2]> {
+        fn drain(&mut self) -> Result<Measurements> {
             assert!(self.running);
             ensure!(!self.fail_drain, "still running");
             self.running = false;
-            Ok([1, 1])
+            Ok(Measurements {
+                verified_batches: [1, 1],
+                mean_kernel_us: [2.0, 1.0],
+                board_energy_mj: [100, 120],
+                window_ms: 2000,
+            })
+        }
+        fn verified(&mut self, stage: &Stage) -> Result<()> {
+            assert!(!self.running);
+            assert_eq!(stage.verified_batches, [1, 1]);
+            Ok(())
         }
     }
 

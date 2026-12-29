@@ -42,6 +42,10 @@ int main(int argc, char **argv) {
     unsigned *output = nullptr;
     CHECK(cudaMalloc(&output, count * sizeof(unsigned)));
 
+    cudaEvent_t start, stop;
+    CHECK(cudaEventCreate(&start));
+    CHECK(cudaEventCreate(&stop));
+    double elapsed_us = 0;
     pollfd input{0, POLLIN, 0};
     unsigned batches = 0;
     while (Clock::now() < deadline) {
@@ -57,19 +61,26 @@ int main(int argc, char **argv) {
         }
 
         ++batches;
+        CHECK(cudaEventRecord(start));
         if (matrix) {
             transpose<<<count / 256, 256>>>(output, batches);
         } else {
             affine<<<count / 256, 256>>>(output, batches);
         }
         CHECK(cudaGetLastError());
+        CHECK(cudaEventRecord(stop));
         CHECK(cudaMemcpy(host.data(), output, count * sizeof(unsigned), cudaMemcpyDeviceToHost));
+        float ms = 0;
+        CHECK(cudaEventElapsedTime(&ms, start, stop));
+        elapsed_us += 1000.0 * ms;
         for (unsigned i = 0; i < count; ++i) {
             unsigned expected = matrix ? (i % side) * side + i / side : i * 3;
             if (host[i] != expected + batches) return 5;
         }
     }
+    CHECK(cudaEventDestroy(start));
+    CHECK(cudaEventDestroy(stop));
     CHECK(cudaFree(output));
     if (!batches || !(input.revents & POLLHUP)) return 6;
-    std::printf("%u\n", batches);
+    std::printf("%u %.6f\n", batches, elapsed_us / batches);
 }

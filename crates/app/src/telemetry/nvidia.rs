@@ -1,9 +1,12 @@
 use super::*;
 use nvml_wrapper::{Nvml, enum_wrappers::device::TemperatureSensor};
 
-pub fn start() -> Result<Feed> {
+pub fn start(show_trial: bool) -> Result<Feed> {
     let mut nvml = Some(Nvml::init()?);
-    Ok(collect(move || {
+    let trial = show_trial
+        .then(crate::trial_state::storage::State::local)
+        .transpose()?;
+    Ok(collect(trial, move || {
         if nvml.is_none() {
             nvml = Some(Nvml::init()?);
         }

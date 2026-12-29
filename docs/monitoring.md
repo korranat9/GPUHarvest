@@ -11,7 +11,13 @@ cargo build --locked --release
 ./target/release/gpuharvest monitor --port 8787
 ```
 
-Open [the monitor](http://127.0.0.1:8787/). Select **Power**, **GPU use** or **Temperature** to change the chart. Use **Handoff** or **Mining lab** for isolated simulations. Stop the monitor with Ctrl+C.
+Open [the monitor](http://127.0.0.1:8787/). Select **Power**, **VRAM**, **GPU use** or **Temperature** to change the chart. Use **Handoff** or **Mining lab** for isolated simulations. Stop the monitor with Ctrl+C.
+
+### Optional diagnostic panel
+
+Add `--show-trial` to display [the latest CUDA trial](cuda-trial.md) from this user's private state directory. The panel shows assignment changes, verified batches, timing, estimated board energy and a browser-only cost calculator. No CUDA compiler is needed to view a report. The trial CLI runs separately. Existing clients stay protected in the monitor throughout the experiment.
+
+With this option, `/api/v1/telemetry` includes `trial.paused` and `trial.last`. A missing report yields a null last run. An unreadable report sets `trial_unavailable` while GPU readings remain available. The option is off by default.
 
 ## View a remote host privately
 

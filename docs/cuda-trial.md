@@ -54,3 +54,46 @@ The paired request uses the inference priority. The kernels remain diagnostics. 
 Two runs on Linux x86-64 with two GeForce RTX 5060 Ti cards and CUDA 13.2 completed all three stages. The second run verified 62 batches across six workers. Each card used up to 136 MiB of additional sampled memory and returned to its initial free memory after each stage. Drain checks took 102–112 ms. These are observations from one host. Timing and memory overhead vary by system.
 
 See [the design decision](adr/0004-cuda-trial.md) for the execution boundary.
+
+## Watch and pause a run
+
+Use the same account and state directory for all commands. In one terminal, run `gpuharvest monitor --show-trial`. Open the local dashboard, then execute the trial in another terminal. The monitor only displays observations. Closing the browser or the monitor has no effect on a running trial.
+
+```sh
+target/debug/gpuharvest cuda-control status
+target/debug/gpuharvest cuda-control pause
+# Wait for the trial to exit, then inspect the result.
+target/debug/gpuharvest cuda-control status
+target/debug/gpuharvest cuda-control resume
+```
+
+Pause blocks new trials, including preflight, and requests cancellation of active work. The supervisor checks the marker between samples, closes both input pipes and checks memory and resident clients. A successful pause command acknowledges the marker. Wait for the supervisor to finish before resuming. Resume clears the marker and never starts work. The simulator's separate `pause` and `resume` commands affect only the journal.
+
+| Last phase | Interpretation |
+| --- | --- |
+| `preflight`, `running`, `draining` | Setup, an active pair or a handoff in progress |
+| `complete` | All three stages and releases verified |
+| `stopped` | Trial ended early. Both device baselines were confirmed. |
+| `aborted` | Failure without a confirmed release, including preflight failure |
+| `interrupted` | An unfinished snapshot is at least five seconds old or the clock moved behind the update. Check the host. |
+
+State lives in `$XDG_STATE_HOME/gpuharvest/cuda`, defaulting to `~/.local/state/gpuharvest/cuda`. Use a private local filesystem. The latest report is replaced on each execution. Its typed fields exclude device UUIDs, client IDs and error text. The pause marker persists across process restarts. Keep the directory intact while a trial is active.
+
+## Measurements
+
+Each verified stage includes the following fields in assignment order.
+
+- `mean_kernel_us` is the mean CUDA event interval around each kernel launch. It includes the first batch and excludes host validation, transfer back to the host and deliberate waits. Results depend on clocks, driver scheduling and other clients.
+- `board_energy_mj` integrates NVML power over `window_ms` using the actual interval between adjacent readings. A gap of one second or longer aborts the measurement. Both idle power and other clients contribute. Short sampling windows and sensor averaging limit accuracy.
+- The dashboard multiplies total measured millijoules by the entered THB/kWh rate and divides by 3,600,000,000. The calculation runs in the browser for verified windows only. It excludes setup, release and the rest of the host. These values cannot predict mining revenue.
+
+## Optional failure drill
+
+On a dedicated test host, this ignored integration test starts two small CUDA trials, pauses one and terminates its own second supervisor to test pipe closure. It compares original process sets, power limits and free memory after each exit. The test uses a temporary directory and leaves the normal report intact.
+
+```sh
+GPUHARVEST_TEST_CUDA=dedicated cargo test --locked -p gpuharvest --features cuda-trial \
+  --test cuda_supervision -- --ignored
+```
+
+Use `GPUHARVEST_TEST_CUDA=allow-resident` only when authorized to share both cards with idle clients. A driver stall can delay cleanup. If a check fails, inspect device state before repeating the drill.

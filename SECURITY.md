@@ -14,4 +14,5 @@ Use [GitHub private vulnerability reporting](https://github.com/korranat9/GPUHar
 - The Linux monitor exposes aggregate GPU metrics to local clients. Its loopback Host and custom header checks do not authenticate local processes. Use only on trusted hosts. The monitor has no control routes and never serves raw process IDs or UUIDs.
 - The Linux diagnostic invokes a fixed system utility and prints hardware identifiers. Redact output before sharing. It is unavailable through HTTP.
 - The optional [CUDA trial](docs/cuda-trial.md) runs embedded diagnostic workers on two GPUs only with explicit CLI authorization. Use a trusted build environment and temporary directory. Sharing with resident clients can introduce contention. No trial controls are available over HTTP.
+- The [diagnostic state directory](docs/adr/0005-trial-observation.md) must be private and on trusted local storage. Use the same user and state path for control and execution. The optional monitor panel exposes the latest typed trial summary to loopback clients.
 - No component downloads or launches miners, accepts shell commands, changes clocks or power limits, or transfers funds.

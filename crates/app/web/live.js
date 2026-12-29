@@ -2,6 +2,7 @@
 const $ = (s) => document.querySelector(s);
 const colors = ["#017359", "#6163ca", "#bd541d", "#017995", "#ac3e83"];
 const metrics = {
+  memory_used_mib: ["VRAM used", "MiB", 1],
   power_mw: ["Power draw", "W", 1000],
   gpu_percent: ["GPU utilization", "%", 1],
   temperature_c: ["Temperature", "°C", 1],
@@ -112,16 +113,21 @@ function draw() {
   const min = values.length ? low : 0;
   const max =
     metric === "gpu_percent" ? 100 : Math.ceil(Math.max(...values, 0) + pad);
-  const x = (at) => 56 + ((w - 64) * (at - start)) / 60000;
+  const left = metric === "memory_used_mib" ? 74 : 56;
+  const x = (at) => left + ((w - left - 8) * (at - start)) / 60000;
   const y = (value) => 12 + ((h - 42) * (max - value)) / (max - min);
   ctx.font = "11px ui-monospace, monospace";
   ctx.fillStyle = "#586e68";
   for (let n = 0; n <= 4; n++) {
     const v = min + (n * (max - min)) / 4;
-    ctx.fillText(Number(v.toFixed(2)) + " " + unit, 0, y(v) + 4);
+    ctx.fillText(
+      Number(v.toFixed(metric === "memory_used_mib" ? 0 : 2)) + " " + unit,
+      0,
+      y(v) + 4,
+    );
     ctx.strokeStyle = "#e4ede8";
     ctx.beginPath();
-    ctx.moveTo(56, y(v));
+    ctx.moveTo(left, y(v));
     ctx.lineTo(w - 8, y(v));
     ctx.stroke();
     ctx.textAlign = n === 0 ? "left" : n === 4 ? "right" : "center";
@@ -202,6 +208,7 @@ async function poll() {
     latest = sample;
     showStatus(true);
     showDevices(sample);
+    showTrial(sample);
     draw();
   } catch {
     showStatus(false);
@@ -212,4 +219,123 @@ async function poll() {
 setInterval(() => {
   if (latest && performance.now() - lastChange >= 3000) showStatus(false);
 }, 500);
+
+const stageLabels = ["Background", "Paired", "Recovery"];
+const phaseLabels = {
+  preflight: "Checking devices",
+  running: "Running",
+  draining: "Releasing",
+  complete: "Verified",
+  interrupted: "Signal lost",
+  stopped: "Stopped early",
+  aborted: "Unconfirmed",
+};
+let energyMj = 0;
+function updateCost() {
+  const rate = $("#tariff");
+  $("#cost").textContent =
+    rate.validity.valid && Number.isFinite(rate.valueAsNumber)
+      ? "≈ " + ((energyMj * rate.valueAsNumber) / 3.6e9).toFixed(8) + " THB"
+      : "Enter a rate for cost";
+}
+$("#tariff").addEventListener("input", updateCost);
+
+function stageCard(label, index, run) {
+  const stage = run.stages[index];
+  const active = index === run.stages.length && run.current;
+  const jobs = stage?.assignments ?? active;
+  const node = document.createElement("div");
+  node.className = "stage";
+  const state = stage ? "done" : active ? "active" : "idle";
+  node.dataset.state = state;
+  const heading = document.createElement("div");
+  heading.className = "row";
+  heading.append(
+    item("b", label),
+    item(
+      "span",
+      stage
+        ? "✓ Verified"
+        : active
+          ? phaseLabels[run.phase]
+          : ["stopped", "aborted", "interrupted"].includes(run.phase)
+            ? "Unverified"
+            : "Waiting",
+    ),
+  );
+  node.append(heading);
+  if (!jobs) return node;
+  for (const job of [...jobs].sort((a, b) => a.gpu - b.gpu)) {
+    const row = document.createElement("div");
+    row.className = "assignment";
+    const gpu = item("b", "GPU " + job.gpu);
+    gpu.style.color = colors[job.gpu % colors.length];
+    const name = job.kernel === "affine" ? "Affine" : "Transpose";
+    const timing = stage?.mean_kernel_us[jobs.indexOf(job)];
+    row.append(
+      gpu,
+      item("span", name),
+      item("span", number(timing, " µs", 1, 1)),
+    );
+    node.append(row);
+  }
+  if (stage) {
+    const [a, b] = stage.board_energy_mj;
+    node.append(
+      item("p", stage.drain_ms + " ms drain · " + number(a + b, " J", 1000, 2)),
+    );
+  }
+  return node;
+}
+
+let lastTrial;
+function showTrial(sample) {
+  const view = sample.trial;
+  const run = view?.last;
+  const key = JSON.stringify([view, sample.trial_unavailable]);
+  if (key === lastTrial) return;
+  lastTrial = key;
+  $("#trial").hidden = !view && !sample.trial_unavailable;
+  const state = $("#trial-state");
+  const phase = run?.phase;
+  const stopped = phase === "aborted" || phase === "interrupted";
+  const live = ["preflight", "running", "draining"].includes(phase);
+  state.dataset.warn = Boolean(
+    stopped || view?.paused || sample.trial_unavailable,
+  );
+  state.textContent = sample.trial_unavailable
+    ? "Unavailable"
+    : view?.paused
+      ? live
+        ? "Pause requested"
+        : "Paused"
+      : (phaseLabels[phase] ?? "Idle");
+  const date = run && new Date(run.started_ms).toLocaleString("en-GB");
+  $("#trial-info").textContent = sample.trial_unavailable
+    ? "Cannot read the local diagnostic report."
+    : !run
+      ? "No recorded runs. Execution requires local CLI approval."
+      : (live ? "Started " : "Last trial · ") +
+        date +
+        " local" +
+        (stopped
+          ? " · Release unconfirmed. Check the host before retrying."
+          : phase === "complete" || phase === "stopped"
+            ? " · Both GPUs released"
+            : "");
+  $("#stages").replaceChildren(
+    ...(run ? stageLabels.map((s, i) => stageCard(s, i, run)) : []),
+  );
+  $("#estimate").hidden = !run?.stages.length;
+  if (!run?.stages.length) return;
+  const sum = (key) =>
+    run.stages.flatMap((s) => s[key]).reduce((a, b) => a + b, 0);
+  energyMj = sum("board_energy_mj");
+  $("#totals").textContent =
+    sum("verified_batches") +
+    " verified batches · " +
+    number(energyMj, " J", 1000, 2);
+  updateCost();
+}
+
 poll();

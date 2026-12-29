@@ -8,6 +8,8 @@ mod store;
 mod telemetry;
 #[cfg(any(test, all(target_os = "linux", feature = "cuda-trial")))]
 mod trial;
+#[cfg(any(test, target_os = "linux"))]
+mod trial_state;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -65,9 +67,18 @@ enum Command {
         #[arg(long)]
         allow_resident: bool,
     },
+    /// Inspect or pause local CUDA diagnostics. Resume only clears the pause.
+    #[cfg(target_os = "linux")]
+    CudaControl {
+        #[arg(value_enum)]
+        action: trial_state::storage::Action,
+    },
     /// Read NVIDIA telemetry continuously and host a loopback dashboard.
     #[cfg(target_os = "linux")]
     Monitor {
+        /// Show the latest local CUDA diagnostic alongside GPU telemetry.
+        #[arg(long)]
+        show_trial: bool,
         #[arg(long, default_value_t = 8787)]
         port: u16,
     },
@@ -179,9 +190,14 @@ async fn main() -> Result<()> {
             return print_json(&trial::linux::run(execute, allow_resident)?);
         }
         #[cfg(target_os = "linux")]
-        Command::Monitor { port } => {
+        Command::CudaControl { action } => {
+            anyhow::ensure!(!dry_run, "cuda-control does not support --dry-run");
+            return print_json(&trial_state::storage::State::local()?.control(action)?);
+        }
+        #[cfg(target_os = "linux")]
+        Command::Monitor { port, show_trial } => {
             anyhow::ensure!(!dry_run, "monitor requires live hardware access");
-            return api::monitor(port).await;
+            return api::monitor(port, show_trial).await;
         }
         Command::Serve { port } => {
             anyhow::ensure!(!dry_run, "serve does not support --dry-run");
