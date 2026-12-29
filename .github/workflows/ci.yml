@@ -20,7 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        # Use a standard Intel runner while hosted macOS ARM64 capacity is constrained.
+        os: [ubuntu-24.04, macos-26-intel, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,3 +38,5 @@ jobs:
         run: cargo run --locked -- doctor
       - name: Compare simulated mining profiles
         run: cargo run --locked -- compare examples/mining.json
+      - name: Replay owner reservation and recovery
+        run: cargo run --locked -- simulate examples/dry-run.json
