@@ -13,6 +13,7 @@ GPUHarvest is a Rust development preview. Monitor real NVIDIA GPUs on Linux and 
 | --- | --- |
 | `cargo run --locked -- monitor` | A Linux dashboard with per-GPU power, temperature, utilization, VRAM, video engines and process counts. The last minute stays in memory. |
 | `cargo run --locked -- serve` | A hardware-independent viewer for the handoff replay and mining lab. |
+| `cargo run --locked -- simulate` | Replay a multi-GPU owner handoff, interrupted background work and recovery. Print the decision history and simulated ledger. |
 | `cargo run --locked -- compare` | A one-day comparison of two fictional mining profiles per simulated GPU, printed as JSON. |
 
 Both viewers use [127.0.0.1:8787](http://127.0.0.1:8787) by default. Run one at a time or pass `--port`. See the [monitor guide](docs/monitoring.md) for remote viewing over SSH and an optional hardware check.
@@ -48,6 +49,12 @@ Open **Mining lab** and raise the tariff to 10 THB/kWh. Both fictional devices s
 ![Synthetic costs and profile choices for two simulated GPUs](docs/mining-lab.png)
 
 [Review the comparison rules](docs/usage.md#mining-lab) or edit the [fixture](examples/mining.json). There is no connection to a pool or wallet, and no workload is started.
+
+## Follow a decision over time
+
+Open [Dry run](http://127.0.0.1:8787/dry-run) from either viewer. Reserve both simulated cards for inference, confirm the background stops one at a time and watch the owner request take both devices. Change the tariff, inject a device fault or let a quote expire. The ledger accounts for each start and the time spent running and draining.
+
+[Walk through the experiment](docs/dry-run.md) or export a session and replay it from the CLI. All experiment inputs stay separate from live NVIDIA readings.
 
 ## What works today
 

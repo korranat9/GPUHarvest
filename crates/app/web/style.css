@@ -401,3 +401,7 @@ output {
     font-size: 12px;
   }
 }
+
+.sim-link + .sim-link {
+  margin-left: 0;
+}

@@ -7,6 +7,7 @@ This is a development preview. Each stage needs its own tests and review before 
 | Foundation · implemented | Exclusive leases, simulated owner reclaim, SQLite, replay, CLI and local viewer | Portable tests, property checks, stale event rejection and reproducible crash scenarios |
 | Linux observation · current | Read-only NVIDIA provider and external process detection | Compare UUIDs and samples with independent diagnostics. Missing or stale observations block background eligibility. |
 | Mining lab · current | Synthetic per-device comparisons, tariff, fees, idle fallback and switching rules | Test pause, losses, stale quotes, owner activity and minimum dwell with fixtures. |
+| Automation dry run · current | Integrated synthetic job selection, owner reservations, explicit drain confirmations and an elapsed-time ledger | Reproduce handoff, restart, pause, tariff and quote expiry with a single exported session. |
 | Opt-in automation · deferred | Explicit approvals, process supervision, thermal limits, measured costs and background job selection | Validate stop, restart, opt-out and loss of telemetry on approved hardware. Publish methods and limitations. |
 | Owner integrations | Inference, media and gaming lifecycle, Windows pilot | Exercise cancellation, simultaneous clients and measured handoff latency. |
 | Energy and extensions | Tariffs, solar and battery policies, versioned adapters | Replay failure cases before enabling decisions from external inputs. |

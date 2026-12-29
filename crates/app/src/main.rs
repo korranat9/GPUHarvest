@@ -1,4 +1,5 @@
 mod api;
+mod dry_run;
 #[cfg(any(target_os = "linux", test))]
 mod inspect;
 mod simulator;
@@ -39,6 +40,10 @@ enum Command {
     },
     /// Compare fictional background profiles over a simulated 24-hour horizon.
     Compare {
+        file: Option<PathBuf>,
+    },
+    /// Replay a synthetic automation session, including leases and costs.
+    Simulate {
         file: Option<PathBuf>,
     },
     /// Show the current simulation and decision reasons.
@@ -127,6 +132,13 @@ async fn main() -> Result<()> {
                 events.len()
             );
             return Ok(());
+        }
+        Command::Simulate { file } => {
+            let json = match file {
+                Some(path) => std::fs::read_to_string(path)?,
+                None => dry_run::EXAMPLE.into(),
+            };
+            return print_json(&dry_run::run(&serde_json::from_str(&json)?)?);
         }
         Command::Compare { file } => {
             let json = match file {

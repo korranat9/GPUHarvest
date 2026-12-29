@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GPUHarvest · Automation dry run</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/dashboard.css" />
+    <link rel="stylesheet" href="/dry-run.css" />
+    <script defer src="/dry-run.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <strong
+          ><svg width="30" height="32" viewBox="0 0 30 32" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M1 9 14 2v7L1 16zm0 11 13-7v7L1 27zm16-7 12-7v7l-12 7zm0 11 12-7v7l-12 7z"
+            /></svg
+          >GPUHarvest</strong
+        >
+        <div class="tabs">
+          <a href="/">Overview</a><a href="/simulator">Handoff</a
+          ><a href="/lab">Mining lab</a>
+          <a aria-current="page" href="/dry-run">Dry run</a>
+        </div>
+      </nav>
+    </header>
+    <main>
+      <div class="heading">
+        <div>
+          <small>Simulation · No hardware access</small>
+          <h1>Automation dry run</h1>
+        </div>
+        <div class="actions">
+          <button id="example">Load example</button>
+          <button id="export">Export JSON</button>
+          <button id="reset">Reset</button>
+        </div>
+      </div>
+      <div role="alert" id="error"></div>
+      <section id="clockbar" class="panel">
+        <div><small>Virtual clock</small><b id="clock">00:00:00</b></div>
+        <div class="actions">
+          <button id="minute">+1 min</button>
+          <button id="five">+5 min</button>
+          <button id="pause">Pause background</button>
+          <button id="restart">Restart</button>
+        </div>
+      </section>
+      <section
+        id="devices-run"
+        aria-label="Simulated workload status"
+        class="grid"
+        aria-live="polite"
+      ></section>
+      <div class="grid">
+        <section class="panel">
+          <h2>Owner workload</h2>
+          <div class="actions owner">
+            <select id="task" aria-label="Reservation">
+              <option value="inference">Inference · Both GPUs</option>
+              <option value="game">Game · GPU 0</option>
+              <option value="media">Media · GPU 1</option>
+            </select>
+            <button class="primary" id="reserve">Reserve</button>
+          </div>
+          <div id="leases-run"></div>
+        </section>
+        <section class="panel">
+          <div class="row">
+            <h2>Market inputs</h2>
+            <small id="age"></small>
+          </div>
+          <form id="tariff">
+            <label for="price">THB/kWh</label>
+            <input
+              id="price"
+              type="number"
+              required
+              min="0"
+              max="1000"
+              step="0.001"
+              value="4.300"
+            />
+            <button>Set tariff</button>
+          </form>
+          <form id="quote">
+            <label for="target">Profile</label
+            ><select id="target">
+              <option value="">Both</option>
+              <option>Amber</option>
+              <option>Cobalt</option>
+            </select>
+            <label for="revenue">Revenue</label>
+            <select id="revenue">
+              <option value="50">50%</option>
+              <option value="100" selected>100%</option>
+              <option value="125">125%</option>
+            </select>
+            <button>Refresh quote</button>
+          </form>
+          <p>
+            Quotes expire in 10 minutes. A device needs 5 clear minutes before a
+            background start.
+          </p>
+        </section>
+      </div>
+      <section class="panel totals">
+        <div class="row">
+          <h2>Simulated ledger</h2>
+          <small>Elapsed time · THB</small>
+        </div>
+        <dl id="ledger"></dl>
+        <p>
+          Costs include a charge per start and power until the job is confirmed
+          stopped. Only active jobs earn simulated revenue.
+        </p>
+      </section>
+      <section>
+        <div class="row">
+          <h2>Decision history</h2>
+          <div class="actions">
+            <small id="count"></small><button id="undo">Undo</button>
+          </div>
+        </div>
+        <div id="history"></div>
+      </section>
+      <footer>
+        Fictional devices and prices · Saved in this tab · No miner or wallet
+      </footer>
+    </main>
+  </body>
+</html>

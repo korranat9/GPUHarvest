@@ -91,3 +91,5 @@ The scenario describes a single 24-hour decision per device. Money fields use th
 The baseline selects Cobalt on `sim-0` and Amber on `sim-1`. A tariff of 10 THB/kWh leaves both idle. These are fixture outcomes. The lab never reads the live endpoint, writes the journal or launches a process.
 
 `GET /api/v1/simulation/mining` returns the bundled input. POST a scenario to the same path for a stateless comparison. Invalid scenarios receive HTTP 422. The 8 KiB request limit also applies here.
+
+For a time-based experiment with owner reservations, pause, restarts and an elapsed-time ledger, see the [automation dry run](dry-run.md).

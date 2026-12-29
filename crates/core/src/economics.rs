@@ -61,6 +61,28 @@ pub struct Decision {
     pub estimates: Vec<Estimate>,
 }
 
+impl Profile {
+    /// Hypothetical 24-hour estimate at a tariff in thousandths of a baht per kWh.
+    pub fn estimate(&self, tariff: u32, running: bool) -> Estimate {
+        // Round each expense up to a thousandth of a baht, never round up profit.
+        let fees =
+            (u64::from(self.gross_milli_thb_day) * u64::from(self.fee_bps)).div_ceil(10_000) as i64;
+        let energy = (24 * u64::from(self.incremental_w) * u64::from(tariff)).div_ceil(1000) as i64;
+        let transition = if running {
+            0
+        } else {
+            i64::from(self.switch_milli_thb)
+        };
+        Estimate {
+            name: self.name.clone(),
+            fees_milli_thb: fees,
+            energy_milli_thb: energy,
+            transition_milli_thb: transition,
+            net_milli_thb: i64::from(self.gross_milli_thb_day) - fees - energy - transition,
+        }
+    }
+}
+
 impl Scenario {
     pub fn evaluate(&self) -> Result<Vec<Decision>, &'static str> {
         let mut ids = BTreeSet::new();
@@ -89,23 +111,10 @@ impl Scenario {
             {
                 return Err("invalid profile, power or fees");
             }
-            // Round each expense up to a thousandth of a baht, never round up profit.
-            let fees =
-                (u64::from(p.gross_milli_thb_day) * u64::from(p.fee_bps)).div_ceil(10_000) as i64;
-            let energy = (24 * u64::from(p.incremental_w) * u64::from(self.tariff_milli_thb_kwh))
-                .div_ceil(1000) as i64;
-            let transition = if device.current.as_ref() == Some(&p.name) {
-                0
-            } else {
-                i64::from(p.switch_milli_thb)
-            };
-            estimates.push(Estimate {
-                name: p.name.clone(),
-                fees_milli_thb: fees,
-                energy_milli_thb: energy,
-                transition_milli_thb: transition,
-                net_milli_thb: i64::from(p.gross_milli_thb_day) - fees - energy - transition,
-            });
+            estimates.push(p.estimate(
+                self.tariff_milli_thb_kwh,
+                device.current.as_ref() == Some(&p.name),
+            ));
         }
         estimates.sort_by(|a, b| {
             b.net_milli_thb

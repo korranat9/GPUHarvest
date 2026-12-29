@@ -134,8 +134,51 @@ fn router(control: Option<(Store, String)>) -> Router {
     with_headers(app)
 }
 
+async fn dry_run(Json(script): Json<crate::dry_run::Script>) -> Response {
+    match crate::dry_run::run(&script) {
+        Ok(report) => Json(report).into_response(),
+        Err(error) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({"error":error.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
 fn public_routes() -> Router {
     Router::new()
+        .route(
+            "/dry-run",
+            get(async || Html(include_str!("../web/dry-run.html"))),
+        )
+        .route(
+            "/dry-run.js",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../web/dry-run.js"),
+                )
+            }),
+        )
+        .route(
+            "/dry-run.css",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "text/css")],
+                    include_str!("../web/dry-run.css"),
+                )
+            }),
+        )
+        .route(
+            "/api/v1/simulation/dry-run",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "application/json")],
+                    crate::dry_run::EXAMPLE,
+                )
+            })
+            .post(dry_run),
+        )
         .route("/lab", get(async || Html(include_str!("../web/lab.html"))))
         .route(
             "/lab.js",
@@ -255,6 +298,27 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn dry_run_is_isolated_from_the_simulation_journal() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = Store::open(&dir.path().join("simulation.db"), false).await?;
+        let app = router(Some((store.clone(), "Bearer test".into())));
+        for (input, status) in [
+            (crate::dry_run::EXAMPLE, 200),
+            (r#"{"actions":[{"op":"advance","seconds":3601}]}"#, 422),
+            (r#"{"actions":[{"op":"pause","paused":true}]}"#, 200),
+        ] {
+            let req = Request::post("/api/v1/simulation/dry-run")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(input))?;
+            assert_eq!(app.clone().oneshot(req).await?.status(), status);
+        }
+        let state = store.run(None, true).await?;
+        assert_eq!(state.revision, 0);
+        assert!(!state.paused);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn offline_lab_is_stateless_and_has_no_live_endpoint() -> Result<()> {

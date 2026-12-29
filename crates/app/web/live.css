@@ -261,3 +261,7 @@ canvas {
     font-size: 12px;
   }
 }
+
+nav .tabs {
+  flex-wrap: wrap;
+}

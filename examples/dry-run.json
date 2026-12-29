@@ -1,0 +1,14 @@
+{
+  "actions": [
+    {"op":"advance","seconds":300},
+    {"op":"advance","seconds":60},
+    {"op":"reserve","profile":"inference","gpus":["sim-0","sim-1"]},
+    {"op":"verify","id":"job-2","generation":5},
+    {"op":"verify","id":"job-3","generation":5},
+    {"op":"advance","seconds":60},
+    {"op":"release","id":"owner-5","generation":7},
+    {"op":"verify","id":"owner-5","generation":9},
+    {"op":"advance","seconds":300},
+    {"op":"quote","revenue_percent":100}
+  ]
+}
