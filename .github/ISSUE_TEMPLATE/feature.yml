@@ -1,0 +1,14 @@
+name: Feature request
+description: Suggest a workload, policy or integration
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: What are you trying to do?
+      description: Describe your workload and the constraint you want the scheduler to respect.
+    validations:
+      required: true
+  - type: textarea
+    id: safety
+    attributes:
+      label: What should happen if an observation is missing or a job cannot yield?

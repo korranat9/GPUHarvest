@@ -1,0 +1,177 @@
+use crate::{simulator, store::Store};
+use anyhow::{Result, ensure};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Request, State},
+    http::{StatusCode, header},
+    middleware::{self, Next},
+    response::{Html, IntoResponse, Response},
+    routing::{get, post},
+};
+use gpuharvest_core::{Event, Snapshot};
+use std::path::Path;
+
+pub async fn serve(port: u16, path: &Path) -> Result<()> {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    let control = match std::env::var("GPUHARVEST_TOKEN") {
+        Ok(token) => {
+            ensure!(
+                token.len() >= 32 && token.bytes().all(|b| b.is_ascii_graphic()),
+                "use at least 32 printable ASCII characters without spaces for GPUHARVEST_TOKEN"
+            );
+            let store = Store::open(path, false).await?;
+            store.run(Some(Event::Restart), false).await?;
+            Some((store, format!("Bearer {token}")))
+        }
+        Err(_) => None,
+    };
+    eprintln!(
+        "Simulation viewer at http://{} • control API {}",
+        listener.local_addr()?,
+        if control.is_some() {
+            "enabled"
+        } else {
+            "disabled"
+        }
+    );
+    axum::serve(listener, router(control)).await?;
+    Ok(())
+}
+
+async fn authorize(State(expected): State<String>, request: Request, next: Next) -> Response {
+    if request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .map(|h| h.as_bytes())
+        != Some(expected.as_bytes())
+    {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    next.run(request).await
+}
+
+fn router(control: Option<(Store, String)>) -> Router {
+    let mut app = Router::new()
+        .route("/", get(async || Html(include_str!("../web/index.html"))))
+        .route(
+            "/style.css",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "text/css")],
+                    include_str!("../web/style.css"),
+                )
+            }),
+        )
+        .route(
+            "/app.js",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../web/app.js"),
+                )
+            }),
+        )
+        .route(
+            "/api/v1/onboarding/validate",
+            post(async |Json(policy): Json<gpuharvest_core::Policy>| {
+                respond(
+                    Snapshot::new(&simulator::Simulator)
+                        .plan(&Event::Configure { policy }, &simulator::Simulator)
+                        .map_err(Into::into),
+                )
+            }),
+        )
+        .route("/favicon.ico", get(async || StatusCode::NO_CONTENT))
+        .route("/healthz", get(async || "ok"))
+        .route(
+            "/api/v1/demo",
+            get(async || {
+                let events: Vec<Event> =
+                    serde_json::from_str(simulator::DEMO).expect("bundled scenario");
+                Json(simulator::replay(&events).expect("valid bundled scenario"))
+            }),
+        );
+    if let Some((store, token)) = control {
+        let private = Router::new()
+            .route(
+                "/api/v1/status",
+                get(async |State(store): State<Store>| respond(store.run(None, true).await)),
+            )
+            .route(
+                "/api/v1/events",
+                post(
+                    async |State(store): State<Store>, Json(event): Json<Event>| {
+                        respond(store.run(Some(event), false).await)
+                    },
+                ),
+            )
+            .route(
+                "/api/v1/preview",
+                post(
+                    async |State(store): State<Store>, Json(event): Json<Event>| {
+                        respond(store.run(Some(event), true).await)
+                    },
+                ),
+            )
+            .layer(middleware::from_fn_with_state(token, authorize))
+            .with_state(store);
+        app = app.merge(private);
+    }
+    app.layer(DefaultBodyLimit::max(8192))
+        .layer(middleware::from_fn(async |request: Request, next: Next| {
+            let mut response = next.run(request).await;
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+            response.headers_mut().insert(
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+                    .parse()
+                    .unwrap(),
+            );
+            response
+        }))
+}
+
+fn respond(result: Result<Snapshot>) -> Response {
+    match result {
+        Ok(state) => Json(state).into_response(),
+        Err(e) => {
+            let (status, message) = match e.downcast_ref::<gpuharvest_core::Error>() {
+                Some(err) => (StatusCode::CONFLICT, err.to_string()),
+                None => (StatusCode::INTERNAL_SERVER_ERROR, "journal error".into()),
+            };
+            (status, Json(serde_json::json!({"error":message}))).into_response()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn control_requires_auth_and_preview_never_commits() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = Store::open(&dir.path().join("test.db"), false).await?;
+        let app = router(Some((store.clone(), "Bearer test".into())));
+        for (path, auth, status) in [
+            ("events", "", 401),
+            ("preview", "Bearer test", 200),
+            ("events", "Bearer test", 200),
+        ] {
+            let req = Request::post(format!("/api/v1/{path}"))
+                .header(header::AUTHORIZATION, auth)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"op":"pause","paused":true}"#))?;
+            assert_eq!(app.clone().oneshot(req).await?.status(), status);
+            assert_eq!(
+                store.run(None, true).await?.paused,
+                path == "events" && status == 200
+            );
+        }
+        Ok(())
+    }
+}

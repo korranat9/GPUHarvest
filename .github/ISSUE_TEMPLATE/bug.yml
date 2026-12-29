@@ -1,0 +1,27 @@
+name: Bug report
+description: Report a reproducible problem with the simulator or diagnostic
+body:
+  - type: markdown
+    attributes:
+      value: For security issues, use private vulnerability reporting. Remove tokens and device UUIDs.
+  - type: input
+    id: environment
+    attributes:
+      label: OS, Rust version and commit
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Include commands or a short sequence of synthetic events.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+      description: Include the decision reason and generation if relevant.
+    validations:
+      required: true

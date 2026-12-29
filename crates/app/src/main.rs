@@ -1,0 +1,179 @@
+mod api;
+#[cfg(any(target_os = "linux", test))]
+mod inspect;
+mod simulator;
+mod store;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+use gpuharvest_core::{Event, Profile, Request};
+use serde::Serialize;
+use std::path::PathBuf;
+use store::Store;
+
+#[derive(Parser)]
+#[command(version, about = "GPUHarvest • local GPU scheduling simulator")]
+struct Cli {
+    /// Simulator journal (SQLite).
+    #[arg(long, default_value = "gpuharvest.db", global = true)]
+    db: PathBuf,
+    /// Preview a transition without changing the journal.
+    #[arg(long, global = true)]
+    dry_run: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Check the bundled handoff without accessing hardware.
+    Doctor,
+    /// Replay the bundled two-GPU handoff or a JSON event array.
+    Replay {
+        file: Option<PathBuf>,
+    },
+    /// Show the current simulation and decision reasons.
+    Status,
+    /// List simulated devices.
+    Gpus,
+    /// Read real GPU telemetry once via /usr/bin/nvidia-smi (Linux only).
+    #[cfg(target_os = "linux")]
+    Inspect,
+    /// Start the local scenario viewer and optional authenticated simulator API.
+    Serve {
+        #[arg(long, default_value_t = 8787)]
+        port: u16,
+    },
+    /// Reserve a whole group. Memory is required per GPU.
+    Request {
+        id: String,
+        #[arg(long, value_parser = ["game","media","inference","background"])]
+        profile: String,
+        #[arg(long, value_delimiter = ',', required = true)]
+        gpus: Vec<String>,
+        #[arg(long)]
+        memory_mib: u32,
+        #[arg(long, default_value_t = 300)]
+        ttl_s: u32,
+    },
+    Renew {
+        id: String,
+        generation: u64,
+        ttl_s: u32,
+    },
+    /// Cancel a pending request or begin a drain.
+    Release {
+        id: String,
+        generation: u64,
+    },
+    /// Simulate a confirmed drain for a generation.
+    Verify {
+        id: String,
+        generation: u64,
+    },
+    /// Advance the virtual clock by seconds.
+    Advance {
+        seconds: u32,
+    },
+    Pause,
+    Resume,
+    /// Fence outstanding grants and require new drain confirmations.
+    Restart,
+    /// Apply one JSON event, including observations and policy changes.
+    Apply {
+        event: String,
+    },
+}
+
+fn print_json(value: &impl Serialize) -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(value)?);
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let Cli {
+        db,
+        dry_run,
+        command,
+    } = Cli::parse();
+    let event = match command {
+        Command::Doctor => {
+            let events: Vec<Event> = serde_json::from_str(simulator::DEMO)?;
+            let frames = simulator::replay(&events)?;
+            anyhow::ensure!(
+                frames
+                    .last()
+                    .is_some_and(|s| s.leases.values().all(|l| !l.holds_devices())),
+                "handoff incomplete"
+            );
+            println!(
+                "OK • simulator • 2 virtual GPUs • {} events • no hardware access",
+                events.len()
+            );
+            return Ok(());
+        }
+        Command::Replay { file } => {
+            let json = match file {
+                Some(path) => std::fs::read_to_string(path)?,
+                None => simulator::DEMO.into(),
+            };
+            let events: Vec<Event> = serde_json::from_str(&json)?;
+            return print_json(&simulator::replay(&events)?);
+        }
+        #[cfg(target_os = "linux")]
+        Command::Inspect => return print_json(&inspect::read()?),
+        Command::Serve { port } => {
+            anyhow::ensure!(!dry_run, "serve does not support --dry-run");
+            return api::serve(port, &db).await;
+        }
+        Command::Status | Command::Gpus => {
+            let state = Store::open(&db, true).await?.run(None, true).await?;
+            return if matches!(command, Command::Gpus) {
+                print_json(&state.devices)
+            } else {
+                print_json(&state)
+            };
+        }
+        Command::Request {
+            id,
+            profile,
+            gpus,
+            memory_mib,
+            ttl_s,
+        } => {
+            let profile: Profile = serde_json::from_value(profile.into())?;
+            Event::Request {
+                request: Request {
+                    id,
+                    profile,
+                    gpus,
+                    memory_mib,
+                    ttl_s,
+                },
+            }
+        }
+        Command::Renew {
+            id,
+            generation,
+            ttl_s,
+        } => Event::Renew {
+            id,
+            generation,
+            ttl_s,
+        },
+        Command::Release { id, generation } => Event::Release { id, generation },
+        Command::Verify { id, generation } => Event::Verify { id, generation },
+        Command::Advance { seconds } => Event::Advance { seconds },
+        Command::Pause => Event::Pause { paused: true },
+        Command::Resume => Event::Pause { paused: false },
+        Command::Restart => Event::Restart,
+        Command::Apply { event } => serde_json::from_str(&event)?,
+    };
+    print_json(
+        &Store::open(&db, dry_run)
+            .await?
+            .run(Some(event), dry_run)
+            .await?,
+    )
+}

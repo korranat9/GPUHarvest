@@ -1,0 +1,11 @@
+[
+  {"op":"request","request":{"id":"batch-01","profile":"background","gpus":["sim-0"],"memory_mib":6144,"ttl_s":600}},
+  {"op":"request","request":{"id":"batch-02","profile":"background","gpus":["sim-1"],"memory_mib":10240,"ttl_s":600}},
+  {"op":"advance","seconds":30},
+  {"op":"request","request":{"id":"inference","profile":"inference","gpus":["sim-0","sim-1"],"memory_mib":12288,"ttl_s":180}},
+  {"op":"verify","id":"batch-01","generation":4},
+  {"op":"verify","id":"batch-02","generation":4},
+  {"op":"advance","seconds":90},
+  {"op":"release","id":"inference","generation":6},
+  {"op":"verify","id":"inference","generation":8}
+]

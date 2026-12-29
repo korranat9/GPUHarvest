@@ -1,0 +1,19 @@
+[package]
+name = "gpuharvest-core"
+description = "Deterministic, hardware-independent GPU lease planner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror = "2"
+
+[dev-dependencies]
+loom = "0.7"
+proptest = "1"

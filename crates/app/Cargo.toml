@@ -1,0 +1,25 @@
+[package]
+name = "gpuharvest"
+description = "Local GPU scheduling simulator and dashboard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gpuharvest-core = { path = "../core" }
+anyhow = "1"
+axum = "0.8"
+clap = { version = "4", features = ["derive"] }
+serde.workspace = true
+serde_json.workspace = true
+sqlx = { version = "0.8.6", default-features = false, features = ["sqlite", "runtime-tokio", "migrate", "macros"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "net"] }
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
