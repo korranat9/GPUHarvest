@@ -7,10 +7,13 @@
 
 GPUHarvest is a Rust development preview. Monitor real NVIDIA GPUs on Linux and try scheduling policies with synthetic workloads on Linux, macOS or Windows. Live monitoring is read-only. No miner, tuning service or cloud account is required.
 
+**Linux preview** · [Build and try the Debian package](docs/linux.md) or extract it without installing. The package includes an optional user service for the read-only monitor. Installation leaves the service stopped.
+
 ## Choose a mode
 
 | Command | What opens |
 | --- | --- |
+| `cargo run --locked -- setup` | Check Linux GPU visibility, client activity and local configuration. Print suggested next steps without changing settings. |
 | `cargo run --locked -- monitor` | A Linux dashboard with per-GPU power, temperature, utilization, VRAM, video engines and process counts. The last minute stays in memory. |
 | `cargo run --locked -- serve` | A hardware-independent viewer for the handoff replay and mining lab. |
 | `cargo run --locked -- simulate` | Replay a multi-GPU owner handoff, interrupted background work and recovery. Print the decision history and simulated ledger. |

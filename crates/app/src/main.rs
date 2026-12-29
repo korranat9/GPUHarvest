@@ -54,6 +54,9 @@ enum Command {
     Status,
     /// List simulated devices.
     Gpus,
+    /// Check Linux GPU visibility and show read-only first-run guidance.
+    #[cfg(target_os = "linux")]
+    Setup,
     /// Read real GPU telemetry once via /usr/bin/nvidia-smi (Linux only).
     #[cfg(target_os = "linux")]
     Inspect,
@@ -179,6 +182,8 @@ async fn main() -> Result<()> {
             let events: Vec<Event> = serde_json::from_str(&json)?;
             return print_json(&simulator::replay(&events)?);
         }
+        #[cfg(target_os = "linux")]
+        Command::Setup => return print_json(&telemetry::setup::check()),
         #[cfg(target_os = "linux")]
         Command::Inspect => return print_json(&inspect::read()?),
         #[cfg(all(target_os = "linux", feature = "cuda-trial"))]

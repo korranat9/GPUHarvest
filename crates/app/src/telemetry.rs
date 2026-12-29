@@ -8,6 +8,8 @@ use std::{
 };
 use tokio::sync::watch;
 
+pub mod setup;
+
 #[cfg(target_os = "linux")]
 mod nvidia;
 #[cfg(target_os = "linux")]

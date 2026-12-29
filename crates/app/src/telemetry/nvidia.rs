@@ -18,6 +18,10 @@ pub fn start(show_trial: bool) -> Result<Feed> {
     }))
 }
 
+pub(super) fn inventory() -> Result<(Vec<Reading>, String)> {
+    sample(&Nvml::init()?)
+}
+
 fn sample(nvml: &Nvml) -> Result<(Vec<Reading>, String)> {
     let mut readings = Vec::new();
     for index in 0..nvml.device_count()? {

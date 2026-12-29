@@ -1,0 +1,16 @@
+[Unit]
+Description=GPUHarvest read-only NVIDIA dashboard
+Documentation=https://github.com/korranat9/GPUHarvest/blob/main/docs/monitoring.md
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/gpuharvest monitor --port 8787
+NoNewPrivileges=yes
+UMask=0077
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=default.target
