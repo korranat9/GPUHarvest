@@ -1,0 +1,88 @@
+# Measure hashpower and compare public rates
+
+GPUHarvest can read a local Rigel API, replay synthetic samples or run a tightly bounded [offline lolMiner benchmark](#offline-lolminer-benchmark). The market page combines reports with public hashpower rates and a BTC/THB bid. No account, wallet or pool is required. The software never places an order or starts work based on a quote.
+
+## Try the market page
+
+```sh
+cargo run --locked -- serve --market
+```
+
+Open [Market](http://127.0.0.1:8787/market) and select **Try example**. This combines simulated KAWPOW speeds with public quotes. Set the tariff and total applicable fees. The initial 4.30 THB/kWh and zero fees are illustrative. The inputs stay local. **Mining lab** and **Dry run** remain fully synthetic.
+
+On Linux, use `monitor --market` to see the same page alongside hardware telemetry. Either server can preload local benchmark JSON using a repeated `--market-report path.json` flag. Only explicitly supplied reports appear under **Local reports**. Use the file picker to compare other reports. All reports in one comparison use the same quote pair. The dashboard accepts up to 16 reports with an 8 KB combined request limit.
+
+## Read a local miner
+
+The experimental Rigel adapter queries `GET /stat` on IPv4 loopback. Configure a trusted miner to bind its API only to loopback, for example with [Rigel's API binding option](https://github.com/rigelminer/rigel). Use the port you own. The adapter has no start, stop or configuration access to Rigel.
+
+```sh
+gpuharvest miner-stats --port 5000
+gpuharvest benchmark --port 5000 --warmup-s 30 --samples 31 > rigel.json
+```
+
+The default window takes 31 readings at least two seconds apart after warmup. Use one algorithm per miner. Selected devices must report active mining, a unique PCI mapping, speed in H/s, board power, core temperature and share counters. A gap over ten seconds, counter reset, mapping change, thermal guard or unsupported algorithm invalidates the window. The collector stops reading on failure. It cannot stop an independently operated miner.
+
+The parser was checked against a [public example of the Rigel 1.12.2 schema](https://github.com/RainbowMiner/RainbowMiner/issues/2616#issuecomment-1884917507) and tested with synthetic loopback responses. Other revisions may differ. Live Rigel compatibility remains unverified. Raw miner API output can contain pool credentials. Never publish it.
+
+Replay both synthetic recordings without running any miner.
+
+```sh
+gpuharvest benchmark --replay examples/rigel-kawpow.json > kawpow.json
+gpuharvest benchmark --replay examples/rigel-etchash.json > etchash.json
+gpuharvest serve --market --market-report kawpow.json --market-report etchash.json
+```
+
+## Offline lolMiner benchmark
+
+This opt-in feature targets Linux x86-64 with NVML, NVIDIA CUDA devices, Bubblewrap at `/usr/bin/bwrap` and working unprivileged namespaces. Use a dedicated machine whenever possible. The command can consume most of the selected GPU's memory and power. Do not disable system restrictions to make the sandbox work.
+
+Obtain [lolMiner 1.98a for Linux](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) yourself, review its license and verify the archive against the [release metadata](https://api.github.com/repos/Lolliedieb/lolMiner-releases/releases/tags/1.98a). This external binary is proprietary. GPUHarvest neither downloads it nor bundles it. The following commands assume the original archive is already in the working directory. Keep the executable outside the checkout.
+
+```sh
+echo '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270  lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c -
+```
+
+Continue only on a match. The command also verifies the executable digest before every run.
+
+```sh
+work=$(mktemp -d)
+tar -xOf lolMiner_v1.98a_Lin64.tar.gz 1.98a/lolMiner > "$work/lolMiner"
+chmod 500 "$work/lolMiner"
+cargo build --locked --features miner-bench
+bin=target/debug/gpuharvest
+"$bin" miner-bench --binary "$work/lolMiner" --gpu 0 --algorithm ETCHASH
+```
+
+The last command checks the digest, GPU and installed Bubblewrap path. Only the following explicit invocations run diagnostics. Each uses one physical GPU and a private network namespace. A default run lasts about 23 seconds plus checks. Wait for complete release before changing GPU.
+
+```sh
+"$bin" miner-bench --binary "$work/lolMiner" --gpu 0 --algorithm ETCHASH --execute > "$work/etc.json"
+"$bin" miner-bench --binary "$work/lolMiner" --gpu 0 --algorithm AUTOLYKOS2 --execute > "$work/ergo.json"
+"$bin" monitor --market --market-report "$work/etc.json" --market-report "$work/ergo.json"
+```
+
+- Use the NVML index from `setup`. GPU selection uses the UUID and the matching device node. Index labels in saved reports describe placement at measurement time. Remeasure after driver, hardware, tuning or configuration changes.
+- Resident contexts block execution unless the operator explicitly supplies `--allow-resident`. Sharing can impact latency and VRAM. The preflight requires low utilization, idle video engines, temperatures below 60 °C and at least 8,192 MiB free for ETCHASH or 15,000 MiB for AUTOLYKOS2.
+- Stop new and active diagnostics with `cuda-control pause`. This marker is shared with CUDA trials under the same user and state directory. Use `cuda-control resume` after exit. Resume starts nothing.
+- A temperature of 72 °C, free memory at or below 2,048 MiB, an unexpected process, stale telemetry or a power-limit change interrupts the run. Verify the host manually if the command reports an unconfirmed release. See [the containment decision](adr/0006-miner-bench.md).
+- Epoch 440 is fixed for reproducibility. The parser skips six initial two-second speed reports and requires at least three subsequent positive readings. Power is the rounded-up mean board draw after the 12-second warmup. Peak temperature refers to that same measurement window. Short windows, sensor averaging and repeated speed reports limit confidence. No shares are submitted in offline mode.
+
+## Price a measurement
+
+```sh
+gpuharvest market
+gpuharvest market --benchmark rigel.json --tariff-milli-thb-kwh 4300 --fee-bps 100
+```
+
+The second command models a combined 1% fee. Include only costs that are not already reflected in the quoted rate or measured speed. Pool shares are diagnostic counters and do not prove settlement.
+
+| Data | Source and use |
+| --- | --- |
+| Hashpower | [NiceHash public rates](https://api2.nicehash.com/main/api/v2/public/simplemultialgo/info), paired by algorithm using the [NiceHash Miner conversion](https://github.com/nicehash/NiceHashMiner/blob/master/src/NHMCore/Mining/AlgorithmContainer.cs). Rates are BTC per GH/s per day. |
+| BTC/THB | [Bitkub v3 ticker](https://github.com/bitkub/bitkub-official-api-docs/blob/master/rest-v3.md#get-apiv3marketticker), highest bid rounded down to satang. |
+| Device speed and power | Declared benchmark source, version and device index. ETHASH and ETCHASH are distinct. AUTOLYKOS2 maps to AUTOLYKOS. Other supported rates are KAWPOW and OCTOPUS. |
+
+The CLI fetches once. With `--market`, one server thread polls every 120 seconds. Browser requests only read that cache. A failed refresh clears the quote. Provider HTTP dates are observation proxies, not trade timestamps. The older response expires after five minutes. Future dates beyond 30 seconds and reports at least 24 hours old are rejected.
+
+Paying rates are quantized to femto-BTC. Gross THB equals the rate in BTC multiplied by H/s divided by one billion, then multiplied by the BTC/THB bid. Daily board electricity is watts times 24 divided by 1,000, multiplied by the tariff. Gross rounds down and expenses round up to milli-THB. The break-even tariff uses gross less entered fees. This model excludes power outside the GPU, startup, slippage, downtime, rejected work, payout thresholds and taxes. It estimates a hashpower sale over 24 hours at unchanged rates. It cannot establish pool revenue or actual earnings.

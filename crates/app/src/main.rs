@@ -2,6 +2,10 @@ mod api;
 mod dry_run;
 #[cfg(any(target_os = "linux", test))]
 mod inspect;
+mod market;
+mod miner;
+#[cfg(all(target_os = "linux", feature = "miner-bench"))]
+mod offline;
 mod simulator;
 mod store;
 #[cfg(any(target_os = "linux", test))]
@@ -38,6 +42,34 @@ struct Cli {
 enum Command {
     /// Check the bundled handoff without accessing hardware.
     Doctor,
+    /// Check a pinned lolMiner binary or run a single offline GPU experiment.
+    #[cfg(all(target_os = "linux", feature = "miner-bench"))]
+    MinerBench(offline::Options),
+    /// Read one single-algorithm Rigel snapshot from loopback.
+    MinerStats {
+        #[arg(long)]
+        port: u16,
+    },
+    /// Measure an already running local Rigel API or replay a synthetic recording.
+    Benchmark {
+        #[arg(long, required_unless_present = "replay", conflicts_with = "replay")]
+        port: Option<u16>,
+        #[arg(long)]
+        replay: Option<PathBuf>,
+        #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u32).range(0..=600))]
+        warmup_s: u32,
+        #[arg(long, default_value_t = 31, value_parser = clap::value_parser!(u32).range(3..=300))]
+        samples: u32,
+    },
+    /// Fetch public NiceHash and Bitkub quotes and optionally price a benchmark.
+    Market {
+        #[arg(long, requires_all = ["tariff_milli_thb_kwh", "fee_bps"])]
+        benchmark: Option<PathBuf>,
+        #[arg(long, requires = "benchmark")]
+        tariff_milli_thb_kwh: Option<u32>,
+        #[arg(long, requires = "benchmark")]
+        fee_bps: Option<u16>,
+    },
     /// Replay the bundled two-GPU handoff or a JSON event array.
     Replay {
         file: Option<PathBuf>,
@@ -79,6 +111,8 @@ enum Command {
     /// Read NVIDIA telemetry continuously and host a loopback dashboard.
     #[cfg(target_os = "linux")]
     Monitor {
+        #[command(flatten)]
+        market: market::Options,
         /// Show the latest local CUDA diagnostic alongside GPU telemetry.
         #[arg(long)]
         show_trial: bool,
@@ -87,6 +121,8 @@ enum Command {
     },
     /// Start the local scenario viewer and optional authenticated simulator API.
     Serve {
+        #[command(flatten)]
+        market: market::Options,
         #[arg(long, default_value_t = 8787)]
         port: u16,
     },
@@ -144,6 +180,48 @@ async fn main() -> Result<()> {
         command,
     } = Cli::parse();
     let event = match command {
+        #[cfg(all(target_os = "linux", feature = "miner-bench"))]
+        Command::MinerBench(options) => {
+            anyhow::ensure!(
+                !(dry_run && options.execute),
+                "--dry-run conflicts with --execute"
+            );
+            return print_json(&offline::run(options)?);
+        }
+        Command::MinerStats { port } => return print_json(&miner::inspect(port)?),
+        Command::Benchmark {
+            port,
+            replay,
+            warmup_s,
+            samples,
+        } => {
+            let report = match replay {
+                Some(path) => miner::replay(&std::fs::read(path)?)?,
+                None => miner::benchmark(port.expect("clap requires port"), warmup_s, samples)?,
+            };
+            return print_json(&report);
+        }
+        Command::Market {
+            benchmark,
+            tariff_milli_thb_kwh,
+            fee_bps,
+        } => {
+            let quote = market::fetch()?;
+            if let (Some(path), Some(tariff_milli_thb_kwh), Some(fee_bps)) =
+                (benchmark, tariff_milli_thb_kwh, fee_bps)
+            {
+                let inputs = market::Inputs {
+                    benchmark: serde_json::from_slice(&std::fs::read(path)?)?,
+                    tariff_milli_thb_kwh,
+                    fee_bps,
+                };
+                let estimates = quote.project(&inputs, market::now())?;
+                return print_json(&serde_json::json!({"quote":quote,
+                    "benchmark_source":inputs.benchmark.source, "estimated_24h":estimates,
+                    "tariff_milli_thb_kwh":tariff_milli_thb_kwh, "fee_bps":fee_bps}));
+            }
+            return print_json(&quote);
+        }
         Command::Doctor => {
             let events: Vec<Event> = serde_json::from_str(simulator::DEMO)?;
             let frames = simulator::replay(&events)?;
@@ -200,13 +278,17 @@ async fn main() -> Result<()> {
             return print_json(&trial_state::storage::State::local()?.control(action)?);
         }
         #[cfg(target_os = "linux")]
-        Command::Monitor { port, show_trial } => {
+        Command::Monitor {
+            port,
+            show_trial,
+            market,
+        } => {
             anyhow::ensure!(!dry_run, "monitor requires live hardware access");
-            return api::monitor(port, show_trial).await;
+            return api::monitor(port, show_trial, market.load()?).await;
         }
-        Command::Serve { port } => {
+        Command::Serve { port, market } => {
             anyhow::ensure!(!dry_run, "serve does not support --dry-run");
-            return api::serve(port, &db).await;
+            return api::serve(port, &db, market.load()?).await;
         }
         Command::Status | Command::Gpus => {
             let state = Store::open(&db, true).await?.run(None, true).await?;

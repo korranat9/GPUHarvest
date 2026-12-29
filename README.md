@@ -13,6 +13,7 @@ GPUHarvest is a Rust development preview. Monitor real NVIDIA GPUs on Linux and 
 
 | Command | What opens |
 | --- | --- |
+| `cargo run --locked -- serve --market` | Compare measured or simulated performance with public NiceHash and Bitkub quotes on the [Market page](http://127.0.0.1:8787/market). |
 | `cargo run --locked -- setup` | Check Linux GPU visibility, client activity and local configuration. Print suggested next steps without changing settings. |
 | `cargo run --locked -- monitor` | A Linux dashboard with per-GPU power, temperature, utilization, VRAM, video engines and process counts. The last minute stays in memory. |
 | `cargo run --locked -- serve` | A hardware-independent viewer for the handoff replay and mining lab. |
@@ -46,6 +47,10 @@ The viewer plays a [bundled scenario](examples/handoff.json). To inspect every d
 cargo run --locked -- replay examples/handoff.json
 cargo run --locked -- --dry-run request render --profile inference --gpus sim-0,sim-1 --memory-mib 8192
 ```
+
+## Measure and compare hashpower
+
+[Follow the market guide](docs/market.md) to read a local Rigel API, replay two synthetic recordings or benchmark an explicitly approved lolMiner binary offline on Linux. Public price requests require an explicit market command or flag. Reports show estimated 24-hour costs and margins. No accounts, pool connections or payouts are managed by GPUHarvest.
 
 ## Simulate a mining decision
 

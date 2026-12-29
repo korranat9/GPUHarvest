@@ -15,4 +15,6 @@ Use [GitHub private vulnerability reporting](https://github.com/korranat9/GPUHar
 - The Linux diagnostic invokes a fixed system utility and prints hardware identifiers. Redact output before sharing. It is unavailable through HTTP.
 - The optional [CUDA trial](docs/cuda-trial.md) runs embedded diagnostic workers on two GPUs only with explicit CLI authorization. Use a trusted build environment and temporary directory. Sharing with resident clients can introduce contention. No trial controls are available over HTTP.
 - The [diagnostic state directory](docs/adr/0005-trial-observation.md) must be private and on trusted local storage. Use the same user and state path for control and execution. The optional monitor panel exposes the latest typed trial summary to loopback clients.
-- No component downloads or launches miners, accepts shell commands, changes clocks or power limits, or transfers funds.
+- The [offline miner benchmark](docs/adr/0006-miner-bench.md) requires a separate build feature, an exact executable digest and an explicit CLI flag. It runs proprietary code with GPU access. Use only on an authorized host. The project distributes no miner.
+- Enable public market requests only on trusted networks. The local Rigel adapter is read-only and its API may contain sensitive data. Never expose it publicly or share raw recordings. Preloaded benchmark reports are readable by other local clients.
+- No component accepts shell commands, changes clocks or power limits, connects to a mining pool or transfers funds.

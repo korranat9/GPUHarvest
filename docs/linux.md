@@ -1,10 +1,10 @@
 # Linux preview
 
-The Debian package includes the simulator, the NVIDIA dashboard and read-only setup guidance. It ships an optional systemd user service for the monitor. Installation starts no processes. The package contains no CUDA worker or miner.
+The Debian package includes the simulator, the NVIDIA dashboard and read-only setup guidance. It ships an optional systemd user service for the monitor. Installation starts no processes. The package contains no CUDA worker or miner. It can [read miner statistics and compare market quotes](market.md).
 
 ## Build a package
 
-Use a native Debian or Ubuntu environment with the pinned Rust toolchain, a C compiler, GNU coreutils, Python 3, binutils and dpkg-dev. Build on the target distribution as an ordinary user.
+Use a native Debian or Ubuntu environment with the pinned Rust toolchain, a C compiler, CMake, GNU coreutils, Python 3, binutils and dpkg-dev. Build on the target distribution as an ordinary user.
 
 ```sh
 ./packaging/linux/build-deb.sh

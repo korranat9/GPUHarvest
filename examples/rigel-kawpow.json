@@ -1,0 +1,146 @@
+[
+  {
+    "name": "Rigel",
+    "version": "1.12.2",
+    "uptime": 120,
+    "algorithm": "kawpow",
+    "devices": [
+      {
+        "id": 0,
+        "selected": true,
+        "pci_address": "01:0",
+        "state": "mining",
+        "hashrate": {
+          "kawpow": 15900000
+        },
+        "solution_stat": {
+          "kawpow": {
+            "accepted": 10,
+            "rejected": 0,
+            "invalid": 0
+          }
+        },
+        "monitoring_info": {
+          "core_temperature": 49,
+          "power_usage": 90.0
+        }
+      },
+      {
+        "id": 1,
+        "selected": true,
+        "pci_address": "02:0",
+        "state": "mining",
+        "hashrate": {
+          "kawpow": 20900000
+        },
+        "solution_stat": {
+          "kawpow": {
+            "accepted": 10,
+            "rejected": 1,
+            "invalid": 0
+          }
+        },
+        "monitoring_info": {
+          "core_temperature": 50,
+          "power_usage": 105.5
+        }
+      }
+    ]
+  },
+  {
+    "name": "Rigel",
+    "version": "1.12.2",
+    "uptime": 122,
+    "algorithm": "kawpow",
+    "devices": [
+      {
+        "id": 0,
+        "selected": true,
+        "pci_address": "01:0",
+        "state": "mining",
+        "hashrate": {
+          "kawpow": 16000000
+        },
+        "solution_stat": {
+          "kawpow": {
+            "accepted": 11,
+            "rejected": 0,
+            "invalid": 0
+          }
+        },
+        "monitoring_info": {
+          "core_temperature": 50,
+          "power_usage": 91.0
+        }
+      },
+      {
+        "id": 1,
+        "selected": true,
+        "pci_address": "02:0",
+        "state": "mining",
+        "hashrate": {
+          "kawpow": 21000000
+        },
+        "solution_stat": {
+          "kawpow": {
+            "accepted": 11,
+            "rejected": 1,
+            "invalid": 0
+          }
+        },
+        "monitoring_info": {
+          "core_temperature": 51,
+          "power_usage": 106.5
+        }
+      }
+    ]
+  },
+  {
+    "name": "Rigel",
+    "version": "1.12.2",
+    "uptime": 124,
+    "algorithm": "kawpow",
+    "devices": [
+      {
+        "id": 0,
+        "selected": true,
+        "pci_address": "01:0",
+        "state": "mining",
+        "hashrate": {
+          "kawpow": 16100000
+        },
+        "solution_stat": {
+          "kawpow": {
+            "accepted": 12,
+            "rejected": 0,
+            "invalid": 0
+          }
+        },
+        "monitoring_info": {
+          "core_temperature": 51,
+          "power_usage": 92.0
+        }
+      },
+      {
+        "id": 1,
+        "selected": true,
+        "pci_address": "02:0",
+        "state": "mining",
+        "hashrate": {
+          "kawpow": 21100000
+        },
+        "solution_stat": {
+          "kawpow": {
+            "accepted": 12,
+            "rejected": 1,
+            "invalid": 0
+          }
+        },
+        "monitoring_info": {
+          "core_temperature": 52,
+          "power_usage": 107.5
+        }
+      }
+    ]
+  }
+]

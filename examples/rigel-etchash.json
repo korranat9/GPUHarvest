@@ -1,0 +1,146 @@
+[
+  {
+    "name": "Rigel",
+    "version": "1.12.2",
+    "uptime": 120,
+    "algorithm": "etchash",
+    "devices": [
+      {
+        "id": 0,
+        "selected": true,
+        "pci_address": "01:0",
+        "state": "mining",
+        "hashrate": {
+          "etchash": 26900000
+        },
+        "solution_stat": {
+          "etchash": {
+            "accepted": 10,
+            "rejected": 0,
+            "invalid": 0
+          }
+        },
+        "monitoring_info": {
+          "core_temperature": 49,
+          "power_usage": 90.0
+        }
+      },
+      {
+        "id": 1,
+        "selected": true,
+        "pci_address": "02:0",
+        "state": "mining",
+        "hashrate": {
+          "etchash": 33900000
+        },
+        "solution_stat": {
+          "etchash": {
+            "accepted": 10,
+            "rejected": 1,
+            "invalid": 0
+          }
+        },
+        "monitoring_info": {
+          "core_temperature": 50,
+          "power_usage": 105.5
+        }
+      }
+    ]
+  },
+  {
+    "name": "Rigel",
+    "version": "1.12.2",
+    "uptime": 122,
+    "algorithm": "etchash",
+    "devices": [
+      {
+        "id": 0,
+        "selected": true,
+        "pci_address": "01:0",
+        "state": "mining",
+        "hashrate": {
+          "etchash": 27000000
+        },
+        "solution_stat": {
+          "etchash": {
+            "accepted": 11,
+            "rejected": 0,
+            "invalid": 0
+          }
+        },
+        "monitoring_info": {
+          "core_temperature": 50,
+          "power_usage": 91.0
+        }
+      },
+      {
+        "id": 1,
+        "selected": true,
+        "pci_address": "02:0",
+        "state": "mining",
+        "hashrate": {
+          "etchash": 34000000
+        },
+        "solution_stat": {
+          "etchash": {
+            "accepted": 11,
+            "rejected": 1,
+            "invalid": 0
+          }
+        },
+        "monitoring_info": {
+          "core_temperature": 51,
+          "power_usage": 106.5
+        }
+      }
+    ]
+  },
+  {
+    "name": "Rigel",
+    "version": "1.12.2",
+    "uptime": 124,
+    "algorithm": "etchash",
+    "devices": [
+      {
+        "id": 0,
+        "selected": true,
+        "pci_address": "01:0",
+        "state": "mining",
+        "hashrate": {
+          "etchash": 27100000
+        },
+        "solution_stat": {
+          "etchash": {
+            "accepted": 12,
+            "rejected": 0,
+            "invalid": 0
+          }
+        },
+        "monitoring_info": {
+          "core_temperature": 51,
+          "power_usage": 92.0
+        }
+      },
+      {
+        "id": 1,
+        "selected": true,
+        "pci_address": "02:0",
+        "state": "mining",
+        "hashrate": {
+          "etchash": 34100000
+        },
+        "solution_stat": {
+          "etchash": {
+            "accepted": 12,
+            "rejected": 1,
+            "invalid": 0
+          }
+        },
+        "monitoring_info": {
+          "core_temperature": 52,
+          "power_usage": 107.5
+        }
+      }
+    ]
+  }
+]

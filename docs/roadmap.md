@@ -11,10 +11,11 @@ This is a development preview. Each stage needs its own tests and review before 
 | [CUDA handoff](cuda-trial.md) · experimental | Bounded two-device allocation, paired reclaim and restoration on Linux | Verify placement by UUID and child identity, check kernel results and confirm memory return after every drain. |
 | [Diagnostic supervision](adr/0005-trial-observation.md) · experimental | Persistent pause, live stage reports, CUDA event timing and board energy | Pause a real run and test supervisor loss. Verify both original client sets, memory and power limits after each exit. |
 | [Linux preview package](linux.md) · experimental | First-run checks, offline simulation and optional user monitor | Build and extract a Debian package, smoke-test the binary and validate the user unit. |
+| [Market and miner measurements](market.md) · experimental | NiceHash and Bitkub feeds, Rigel observation, isolated offline lolMiner benchmark | Two algorithms measured on two NVIDIA cards. Test stale quotes, protected clients, fee arithmetic and loopback schema handling. |
 | Opt-in automation · deferred | Explicit approvals, process supervision, thermal limits, measured costs and background job selection | Validate stop, restart, opt-out and loss of telemetry on approved hardware. Publish methods and limitations. |
 | Owner integrations | Inference, media and gaming lifecycle, Windows pilot | Exercise cancellation, simultaneous clients and measured handoff latency. |
 | Energy and extensions | Tariffs, solar and battery policies, versioned adapters | Replay failure cases before enabling decisions from external inputs. |
 
 ## Current limits
 
-Simulation uses exclusive leases and manual time. The Linux NVML viewer is read-only. Mining estimates use synthetic profiles. Miner benchmarks, market and pool adapters, unattended workload supervision, payout accounting, automatic recovery, tuning and automated service installation remain deferred. Live hardware and synthetic decisions are isolated by design.
+Simulation uses exclusive leases and manual time. The Linux NVML viewer is read-only. Mining lab uses synthetic profiles. The separate market page can price real measurements. Pool adapters, unattended workload supervision, payout accounting, automatic recovery, tuning and automated service installation remain deferred. Live hardware and synthetic decisions are isolated by design.

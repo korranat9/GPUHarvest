@@ -1,0 +1,461 @@
+//! Only the checksum-pinned offline benchmark is accepted. No pool, wallet or user arguments.
+use crate::{
+    miner::{Algorithm, Benchmark, ResultRow, Source},
+    trial_state::storage::State,
+};
+use anyhow::{Context, Result, ensure};
+use nvml_wrapper::{
+    Nvml,
+    enum_wrappers::device::{ComputeMode, TemperatureSensor},
+};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeSet,
+    fs::{self, File},
+    io::{Read, Seek},
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    thread::sleep,
+    time::{Duration, Instant},
+};
+
+const DIGEST: &str = "23c3719c7f949d6074fd3505928116df52de0e95e18a0a9e8c966b276b08e4ee";
+const WARMUP: u64 = 12;
+const MIB: u64 = 1 << 20;
+const POLL: Duration = Duration::from_millis(250);
+
+#[derive(clap::Args)]
+pub struct Options {
+    /// Path to the original lolMiner 1.98a Linux x86-64 executable.
+    #[arg(long)]
+    binary: PathBuf,
+    /// Physical NVML index, checked against the GPU UUID and device minor.
+    #[arg(long)]
+    gpu: u32,
+    #[arg(long, value_parser = ["AUTOLYKOS2", "ETCHASH"])]
+    algorithm: String,
+    /// Bound total worker lifetime including initialization.
+    #[arg(long,default_value_t=23,value_parser=clap::value_parser!(u64).range(21..=30))]
+    seconds: u64,
+    /// Allow idle resident clients while monitoring their original contexts.
+    #[arg(long)]
+    allow_resident: bool,
+    /// Start the offline benchmark in a private network namespace.
+    #[arg(long)]
+    pub execute: bool,
+}
+
+struct Sample {
+    uuid: String,
+    minor: u32,
+    limit: u32,
+    free: u64,
+    compute: BTreeSet<u32>,
+    graphics: BTreeSet<u32>,
+    power: u32,
+    temp: u32,
+    busy: bool,
+}
+
+fn read(nvml: &Nvml, gpu: u32) -> Result<Sample> {
+    let d = nvml.device_by_index(gpu)?;
+    ensure!(
+        d.compute_mode()? == ComputeMode::Default,
+        "unsupported compute mode"
+    );
+    let u = d.utilization_rates()?;
+    ensure!(
+        d.encoder_utilization()?.utilization == 0 && d.decoder_utilization()?.utilization == 0,
+        "video engines active"
+    );
+    Ok(Sample {
+        uuid: d.uuid()?,
+        minor: d.minor_number()?,
+        limit: d.power_management_limit()?,
+        free: d.memory_info()?.free,
+        compute: d
+            .running_compute_processes()?
+            .iter()
+            .map(|p| p.pid)
+            .collect(),
+        graphics: d
+            .running_graphics_processes()?
+            .iter()
+            .map(|p| p.pid)
+            .collect(),
+        power: d.power_usage()?,
+        temp: d.temperature(TemperatureSensor::Gpu)?,
+        busy: u.gpu > 5 || u.memory > 5,
+    })
+}
+
+impl Sample {
+    fn matches(&self, now: &Self) -> Result<()> {
+        ensure!(
+            self.uuid == now.uuid && self.minor == now.minor && self.limit == now.limit,
+            "device or power limit changed"
+        );
+        ensure!(
+            self.graphics == now.graphics && self.compute.is_subset(&now.compute),
+            "resident GPU clients changed"
+        );
+        Ok(())
+    }
+}
+
+fn sandbox(binary: &Path, base: &Sample, algorithm: &str) -> Command {
+    let device = format!("/dev/nvidia{}", base.minor);
+    let mut cmd = Command::new("/usr/bin/bwrap");
+    cmd.env_clear()
+        .args([
+            "--unshare-all",
+            "--new-session",
+            "--die-with-parent",
+            "--cap-drop",
+            "ALL",
+            "--clearenv",
+            "--ro-bind",
+            "/usr/lib",
+            "/usr/lib",
+            "--ro-bind",
+            "/usr/lib64",
+            "/usr/lib64",
+            "--symlink",
+            "/usr/lib",
+            "/lib",
+            "--symlink",
+            "/usr/lib64",
+            "/lib64",
+            "--ro-bind",
+            "/etc/ld.so.cache",
+            "/etc/ld.so.cache",
+            "--proc",
+            "/proc",
+            "--dev",
+            "/dev",
+            "--tmpfs",
+            "/tmp",
+            "--chdir",
+            "/tmp",
+            "--setenv",
+            "HOME",
+            "/tmp",
+            "--setenv",
+            "CUDA_CACHE_DISABLE",
+            "1",
+            "--ro-bind",
+            "/sys/bus/pci",
+            "/sys/bus/pci",
+            "--ro-bind",
+            "/sys/devices",
+            "/sys/devices",
+            "--dev-bind",
+            "/dev/nvidiactl",
+            "/dev/nvidiactl",
+            "--dev-bind",
+            "/dev/nvidia-uvm",
+            "/dev/nvidia-uvm",
+            "--dev-bind",
+            &device,
+            &device,
+            "--setenv",
+            "CUDA_VISIBLE_DEVICES",
+            &base.uuid,
+            "--ro-bind",
+        ])
+        .arg(binary)
+        .args([
+            "/miner",
+            "/miner",
+            "--nocolor",
+            "1",
+            "--no-oc-reset",
+            "1",
+            "--no-cl",
+            "1",
+            "--watchdog",
+            "off",
+            "--devices",
+            "0",
+            "--apiport",
+            "0",
+            "--shortstats",
+            "2",
+            "--longstats",
+            "60",
+            "--benchepoch",
+            "440",
+            "--benchmark",
+            algorithm,
+        ])
+        .stdin(Stdio::null());
+    cmd
+}
+
+struct Worker(Child);
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+// A driver call can block. The deadline thread can still stop our sandbox.
+fn supervise<T>(
+    worker: Worker,
+    budget: Duration,
+    observe: impl FnOnce(u32) -> Result<T>,
+) -> Result<T> {
+    let pid = worker.0.id();
+    let (stop, done) = std::sync::mpsc::channel::<()>();
+    let watchdog = std::thread::spawn(move || {
+        let expired = matches!(
+            done.recv_timeout(budget),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        );
+        drop(worker);
+        expired
+    });
+    let result = observe(pid);
+    drop(stop);
+    let expired = watchdog
+        .join()
+        .map_err(|_| anyhow::anyhow!("benchmark watchdog failed"))?;
+    ensure!(!expired, "benchmark watchdog deadline exceeded");
+    result
+}
+
+// The NVML process must belong to our live Bubblewrap subtree. Its ID is
+// evidence only. Cleanup uses the supervisor handle exclusively.
+fn owned(mut pid: u32, parent: u32) -> Result<bool> {
+    for _ in 0..5 {
+        if pid == parent {
+            return Ok(true);
+        }
+        if pid <= 1 {
+            break;
+        }
+        let status = fs::read_to_string(format!("/proc/{pid}/status"))?;
+        pid = status
+            .lines()
+            .find_map(|s| s.strip_prefix("PPid:"))
+            .context("missing parent")?
+            .trim()
+            .parse()?;
+    }
+    Ok(false)
+}
+
+fn monitor(
+    supervisor: u32,
+    state: &State,
+    nvml: &Nvml,
+    base: &Sample,
+    opts: &Options,
+) -> Result<Vec<(u32, u32)>> {
+    let start = Instant::now();
+    let mut power = Vec::new();
+    let mut seen = None;
+    while start.elapsed() < Duration::from_secs(opts.seconds) {
+        state.check_enabled()?;
+
+        let t = Instant::now();
+        let now = read(nvml, opts.gpu)?;
+        base.matches(&now)?;
+        ensure!(
+            now.temp < 72 && now.free > 2048 * MIB,
+            "temperature or memory guard reached"
+        );
+        let mut other = now.compute.difference(&base.compute);
+        if let Some(&pid) = other.next() {
+            ensure!(
+                other.next().is_none()
+                    && owned(pid, supervisor)?
+                    && seen.is_none_or(|id| id == pid),
+                "unknown compute client"
+            );
+            seen = Some(pid);
+            if start.elapsed() >= Duration::from_secs(WARMUP) {
+                power.push((now.power, now.temp));
+            }
+        } else {
+            ensure!(
+                seen.is_none() && start.elapsed() < Duration::from_secs(8),
+                "missing CUDA context"
+            );
+        }
+        ensure!(t.elapsed() < Duration::from_secs(1), "stale telemetry");
+        sleep(POLL);
+    }
+    ensure!(power.len() >= 24, "too few power samples");
+    Ok(power)
+}
+
+pub fn run(opts: Options) -> Result<serde_json::Value> {
+    let state = State::local()?;
+    let _lock = state.acquire()?;
+    let mut bytes = Vec::new();
+    let file = File::open(&opts.binary)?;
+    ensure!(file.metadata()?.is_file(), "expected a regular executable");
+    file.take(16 * MIB).read_to_end(&mut bytes)?;
+    ensure!(
+        format!("{:x}", Sha256::digest(&bytes)) == DIGEST,
+        "unapproved binary digest"
+    );
+    ensure!(Path::new("/usr/bin/bwrap").is_file(), "Bubblewrap required");
+    let nvml = Nvml::init()?;
+    let base = read(&nvml, opts.gpu)?;
+    ensure!(
+        opts.allow_resident || (base.compute.is_empty() && base.graphics.is_empty()),
+        "resident GPU clients detected"
+    );
+    ensure!(
+        base.free
+            >= (if opts.algorithm == "AUTOLYKOS2" {
+                15000
+            } else {
+                8192
+            }) * MIB
+            && base.temp < 60
+            && !base.busy,
+        "insufficient idle headroom"
+    );
+    if !opts.execute {
+        return Ok(
+            serde_json::json!({"verified_sha256":DIGEST,"gpu":opts.gpu,"algorithm":opts.algorithm,"executed":false}),
+        );
+    }
+    let dir = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()?;
+    let path = dir.path().join("lolMiner");
+    fs::write(&path, bytes)?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o500))?;
+    let mut log = tempfile::tempfile()?;
+    let mut cmd = sandbox(&path, &base, &opts.algorithm);
+    cmd.stdout(log.try_clone()?).stderr(log.try_clone()?);
+    for _ in 0..4 {
+        sleep(POLL);
+        state.check_enabled()?;
+        let now = read(&nvml, opts.gpu)?;
+        base.matches(&now)?;
+        ensure!(
+            !now.busy && now.temp < 60 && now.compute == base.compute && now.free >= base.free,
+            "unstable baseline"
+        );
+    }
+    state.check_enabled()?;
+    let worker = Worker(cmd.spawn()?);
+    let result = supervise(worker, Duration::from_secs(opts.seconds + 2), |pid| {
+        monitor(pid, &state, &nvml, &base, &opts)
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let now = read(&nvml, opts.gpu)?;
+        base.matches(&now)?;
+        if now.compute == base.compute && now.free >= base.free {
+            break;
+        }
+        ensure!(Instant::now() < deadline, "GPU release unconfirmed");
+        sleep(POLL);
+    }
+    let power = result?;
+    log.rewind()?;
+    let mut text = String::new();
+    log.take(MIB).read_to_string(&mut text)?;
+    let algorithm = Algorithm::parse(&opts.algorithm).context("unsupported algorithm")?;
+    let speeds = speeds(&text, algorithm)?;
+    let mw = power.iter().map(|p| u64::from(p.0)).sum::<u64>();
+    let report = Benchmark {
+        source: Source::LolminerOffline,
+        version: "1.98a".to_owned(),
+        algorithm,
+        measured_s: crate::market::now(),
+        warmup_s: WARMUP as u32,
+        duration_s: (opts.seconds - WARMUP) as u32,
+        samples: speeds.len(),
+        devices: vec![ResultRow {
+            device: opts.gpu,
+            mean_hs: speeds.iter().sum::<u64>() / speeds.len() as u64,
+            min_hs: *speeds.iter().min().unwrap(),
+            max_hs: *speeds.iter().max().unwrap(),
+            mean_w: mw.div_ceil(power.len() as u64 * 1000).try_into()?,
+            peak_c: power.iter().map(|p| p.1).max().unwrap().try_into()?,
+            shares: None,
+        }],
+    };
+    report.validate(report.measured_s)?;
+    Ok(serde_json::to_value(report)?)
+}
+
+fn speeds(text: &str, algorithm: Algorithm) -> Result<Vec<u64>> {
+    let marker = match algorithm {
+        Algorithm::Etchash => "ETCHash: 220",
+        Algorithm::Autolykos => "Autolykos V2 epoch 440",
+        _ => anyhow::bail!("unsupported benchmark"),
+    };
+    ensure!(
+        text.contains("Start Benchmark...")
+            && text.contains(marker)
+            && text.contains("Number of Cuda supported GPUs: 1 "),
+        "unexpected device or benchmark output"
+    );
+    // The pinned version prints an average every two seconds. The first six
+    // intervals include dataset generation and are excluded even if nonzero.
+    let mut measurements = Vec::new();
+    for line in text
+        .lines()
+        .filter_map(|s| s.split_once("Average speed (2s): "))
+        .skip((WARMUP / 2) as usize)
+    {
+        let value: f64 = line
+            .1
+            .trim()
+            .strip_suffix(" Mh/s")
+            .context("unexpected speed unit")?
+            .parse()?;
+        ensure!(
+            value.is_finite() && value > 0.0 && value <= 1_000_000.0,
+            "invalid speed"
+        );
+        measurements.push((value * 1e6).round() as u64);
+    }
+    ensure!(
+        measurements.len() >= 3,
+        "too few post-warmup speed readings"
+    );
+    Ok(measurements)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deadline_reaps_its_child_if_observation_stalls() -> Result<()> {
+        let child = Command::new("/usr/bin/sleep").arg("5").spawn()?;
+        let pid = child.id();
+        let result = supervise(Worker(child), Duration::from_millis(10), |_| {
+            sleep(Duration::from_millis(150));
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert!(!Path::new(&format!("/proc/{pid}")).exists());
+        Ok(())
+    }
+
+    #[test]
+    fn excludes_startup_windows_and_refuses_unexpected_units() -> Result<()> {
+        let mut log =
+            String::from("Start Benchmark...\nNumber of Cuda supported GPUs: 1 \nETCHash: 220\n");
+        log.push_str(&"Average speed (2s): 0.00 Mh/s\n".repeat(6));
+        log.push_str(&"Average speed (2s): 10.01 Mh/s\n".repeat(3));
+        assert_eq!(speeds(&log, Algorithm::Etchash)?, vec![10_010_000; 3]);
+        assert!(speeds(&log, Algorithm::Autolykos).is_err());
+        assert!(speeds(&log.replace("Mh/s", "Gh/s"), Algorithm::Etchash).is_err());
+        assert!(speeds(&log.replace("10.01", "NaN"), Algorithm::Etchash).is_err());
+        Ok(())
+    }
+}

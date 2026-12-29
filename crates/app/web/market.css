@@ -1,0 +1,121 @@
+#quotes article {
+  padding: 24px;
+}
+#quotes article small,
+#dates {
+  color: #c6e5d9;
+}
+#quotes article h2 {
+  font-size: 32px;
+  margin: 4px 0 0;
+}
+#dates {
+  font: 13px/1.8 var(--mono);
+  text-align: right;
+  white-space: pre-line;
+}
+#rates {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+#rates .panel {
+  padding: 16px;
+}
+#rates strong {
+  display: block;
+  font-size: 18px;
+  margin-top: 5px;
+  font-variant-numeric: tabular-nums;
+}
+#rates span {
+  display: block;
+  font-size: 13px;
+  color: #536761;
+  margin-top: 6px;
+}
+#projection .row {
+  flex-wrap: wrap;
+}
+#projection .controls label:first-child {
+  flex: 2;
+}
+#report {
+  padding: 6px;
+}
+#source {
+  color: var(--green);
+  font-weight: 600;
+  font-size: 14px;
+}
+#results section {
+  background: #f5f8f6;
+  border-radius: 10px;
+  padding: 18px;
+}
+#results h3 {
+  font-size: 16px;
+  margin: 0;
+}
+#results .net {
+  font-size: 24px;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
+  margin: 8px 0;
+}
+#results .loss {
+  color: #93421b;
+}
+#notice {
+  margin-bottom: 16px;
+}
+#message:empty {
+  display: none;
+}
+@media (max-width: 950px) {
+  #rates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #rates strong {
+    font-size: 16px;
+  }
+}
+@media (max-width: 600px) {
+  #quotes .row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  #dates {
+    text-align: left;
+  }
+  #rates .panel {
+    padding: 10px;
+  }
+  #rates strong {
+    font-size: 14px;
+  }
+  #rates {
+    gap: 8px;
+  }
+  #projection .controls label {
+    flex-basis: 100%;
+  }
+  #results dl {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+#results p {
+  margin: 5px 0 10px;
+  font-size: 13px;
+}
+#results p:last-child {
+  margin: 10px 0 0;
+}
+#results .net {
+  display: block;
+}
+#projection .buttons {
+  flex-wrap: wrap;
+}

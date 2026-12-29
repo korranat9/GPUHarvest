@@ -11,7 +11,7 @@ use axum::{
 use gpuharvest_core::{Event, Snapshot};
 use std::path::Path;
 
-pub async fn serve(port: u16, path: &Path) -> Result<()> {
+pub async fn serve(port: u16, path: &Path, market: crate::market::Feed) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     let control = match std::env::var("GPUHARVEST_TOKEN") {
         Ok(token) => {
@@ -34,7 +34,7 @@ pub async fn serve(port: u16, path: &Path) -> Result<()> {
             "disabled"
         }
     );
-    axum::serve(listener, router(control)).await?;
+    axum::serve(listener, router(control, market)).await?;
     Ok(())
 }
 
@@ -51,20 +51,20 @@ async fn authorize(State(expected): State<String>, request: Request, next: Next)
 }
 
 #[cfg(target_os = "linux")]
-pub async fn monitor(port: u16, show_trial: bool) -> Result<()> {
+pub async fn monitor(port: u16, show_trial: bool, market: crate::market::Feed) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     let feed = crate::telemetry::start(show_trial)?;
     eprintln!(
         "Read-only NVIDIA monitor at http://{}",
         listener.local_addr()?
     );
-    axum::serve(listener, monitor_router(feed)).await?;
+    axum::serve(listener, monitor_router(feed, market)).await?;
     Ok(())
 }
 
 #[cfg(any(target_os = "linux", test))]
-pub(crate) fn monitor_router(feed: crate::telemetry::Feed) -> Router {
-    let app = public_routes()
+pub(crate) fn monitor_router(feed: crate::telemetry::Feed, market: crate::market::Feed) -> Router {
+    let app = public_routes(market)
         .route("/", get(async || Html(include_str!("../web/live.html"))))
         .route(
             "/live.js",
@@ -79,15 +79,7 @@ pub(crate) fn monitor_router(feed: crate::telemetry::Feed) -> Router {
             "/api/v1/telemetry",
             get(move |headers: axum::http::HeaderMap| async move {
                 // Reject cross-site requests, including DNS rebinding. No CORS or cookies.
-                let host = headers
-                    .get(header::HOST)
-                    .and_then(|h| h.to_str().ok())
-                    .and_then(|s| s.parse::<axum::http::uri::Authority>().ok());
-                if !matches!(
-                    host.as_ref().map(|h| h.host()),
-                    Some("127.0.0.1" | "localhost")
-                ) || headers.get("x-gpuharvest").is_none_or(|v| v != "monitor")
-                {
+                if !local(&headers, "monitor") {
                     return StatusCode::FORBIDDEN.into_response();
                 }
                 match feed.latest() {
@@ -103,8 +95,9 @@ pub(crate) fn monitor_router(feed: crate::telemetry::Feed) -> Router {
     with_headers(app)
 }
 
-fn router(control: Option<(Store, String)>) -> Router {
-    let mut app = public_routes().route("/", get(async || Html(include_str!("../web/index.html"))));
+fn router(control: Option<(Store, String)>, market: crate::market::Feed) -> Router {
+    let mut app =
+        public_routes(market).route("/", get(async || Html(include_str!("../web/index.html"))));
     if let Some((store, token)) = control {
         let private = Router::new()
             .route(
@@ -145,8 +138,103 @@ async fn dry_run(Json(script): Json<crate::dry_run::Script>) -> Response {
     }
 }
 
-fn public_routes() -> Router {
+fn local(headers: &axum::http::HeaderMap, key: &str) -> bool {
+    let host = headers
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|s| s.parse::<axum::http::uri::Authority>().ok());
+    matches!(
+        host.as_ref().map(|h| h.host()),
+        Some("127.0.0.1" | "localhost")
+    ) && headers.get("x-gpuharvest").is_some_and(|v| v == key)
+}
+
+type Quotes = Option<tokio::sync::watch::Receiver<Option<crate::market::Quote>>>;
+
+fn current(feed: &Quotes) -> Result<crate::market::Quote, StatusCode> {
+    let rx = feed.as_ref().ok_or(StatusCode::NOT_FOUND)?;
+    if rx.has_changed().is_err() {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    rx.borrow()
+        .clone()
+        .filter(|q| q.fresh(crate::market::now()))
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)
+}
+
+fn market_routes(feed: Quotes) -> Router {
     Router::new()
+        .route(
+            "/api/v1/market/example",
+            get(async || {
+                Json(
+                    crate::miner::replay(include_bytes!("../../../examples/rigel-kawpow.json"))
+                        .expect("valid benchmark fixture"),
+                )
+            }),
+        )
+        .route(
+            "/market",
+            get(async || Html(include_str!("../web/market.html"))),
+        )
+        .route(
+            "/market.js",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../web/market.js"),
+                )
+            }),
+        )
+        .route(
+            "/market.css",
+            get(async || {
+                (
+                    [(header::CONTENT_TYPE, "text/css")],
+                    include_str!("../web/market.css"),
+                )
+            }),
+        )
+        .route(
+            "/api/v1/market",
+            get(
+                async |State(feed): State<Quotes>, headers: axum::http::HeaderMap| {
+                    if !local(&headers, "market") {
+                        return Err(StatusCode::FORBIDDEN);
+                    }
+                    current(&feed).map(Json)
+                },
+            )
+            .post(
+                async |State(feed): State<Quotes>,
+                       headers: axum::http::HeaderMap,
+                       Json(inputs): Json<crate::market::Comparison>| {
+                    if !local(&headers, "market") {
+                        return Err(StatusCode::FORBIDDEN);
+                    }
+                    let quote = current(&feed)?;
+                    let rows = inputs
+                        .evaluate(&quote, crate::market::now())
+                        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+                    Ok(Json(serde_json::json!({"quote":quote,"estimates":rows})))
+                },
+            ),
+        )
+        .with_state(feed)
+}
+
+fn public_routes(market: crate::market::Feed) -> Router {
+    let reports = std::sync::Arc::new(market.reports);
+    market_routes(market.enabled.then(crate::market::feed))
+        .route(
+            "/api/v1/market/reports",
+            get(move |headers: axum::http::HeaderMap| async move {
+                if !local(&headers, "market") {
+                    return StatusCode::FORBIDDEN.into_response();
+                }
+                Json(&*reports).into_response()
+            }),
+        )
         .route(
             "/dry-run",
             get(async || Html(include_str!("../web/dry-run.html"))),
@@ -303,7 +391,10 @@ mod tests {
     async fn dry_run_is_isolated_from_the_simulation_journal() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let store = Store::open(&dir.path().join("simulation.db"), false).await?;
-        let app = router(Some((store.clone(), "Bearer test".into())));
+        let app = router(
+            Some((store.clone(), "Bearer test".into())),
+            Default::default(),
+        );
         for (input, status) in [
             (crate::dry_run::EXAMPLE, 200),
             (r#"{"actions":[{"op":"advance","seconds":3601}]}"#, 422),
@@ -322,7 +413,7 @@ mod tests {
 
     #[tokio::test]
     async fn offline_lab_is_stateless_and_has_no_live_endpoint() -> Result<()> {
-        let app = router(None);
+        let app = router(None, Default::default());
         let response = app
             .clone()
             .oneshot(Request::get("/api/v1/telemetry").body(Body::empty())?)
@@ -348,7 +439,10 @@ mod tests {
     async fn control_requires_auth_and_preview_never_commits() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let store = Store::open(&dir.path().join("test.db"), false).await?;
-        let app = router(Some((store.clone(), "Bearer test".into())));
+        let app = router(
+            Some((store.clone(), "Bearer test".into())),
+            Default::default(),
+        );
         for (path, auth, status) in [
             ("events", "", 401),
             ("preview", "Bearer test", 200),
@@ -364,6 +458,54 @@ mod tests {
                 path == "events" && status == 200
             );
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn market_requires_opt_in_local_requests_and_fresh_producers() -> Result<()> {
+        let (tx, rx) = tokio::sync::watch::channel(None);
+        let enabled = with_headers(market_routes(Some(rx)));
+        let req = |host: &str, key: &str| {
+            Request::get("/api/v1/market")
+                .header("host", host)
+                .header("x-gpuharvest", key)
+                .body(Body::empty())
+                .unwrap()
+        };
+        let local_req = || req("127.0.0.1:8787", "market");
+        assert_eq!(
+            router(None, Default::default())
+                .oneshot(local_req())
+                .await?
+                .status(),
+            404
+        );
+        assert_eq!(enabled.clone().oneshot(local_req()).await?.status(), 503);
+        let now = crate::market::now();
+        let mut quote = crate::market::Quote {
+            nicehash_date_s: now,
+            bitkub_date_s: now,
+            expires_s: now + 300,
+            btc_bid_satang: 100,
+            femto_btc_per_gh_day: Default::default(),
+        };
+        tx.send_replace(Some(quote.clone()));
+        for (host, key, code) in [
+            ("localhost", "market", 200),
+            ("localhost", "", 403),
+            ("outside.test", "market", 403),
+        ] {
+            let res = enabled.clone().oneshot(req(host, key)).await?;
+            assert_eq!(res.status(), code);
+            assert_eq!(res.headers()["cache-control"], "no-store");
+        }
+        quote.expires_s = now;
+        tx.send_replace(Some(quote.clone()));
+        assert_eq!(enabled.clone().oneshot(local_req()).await?.status(), 503);
+        quote.expires_s = now + 300;
+        tx.send_replace(Some(quote));
+        drop(tx);
+        assert_eq!(enabled.oneshot(local_req()).await?.status(), 503);
         Ok(())
     }
 }

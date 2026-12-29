@@ -28,7 +28,7 @@ install -Dm644 packaging/linux/gpuharvest-monitor.service \
 install -Dm644 LICENSE "$doc/copyright"
 install -m644 README.md SECURITY.md "$doc/"
 install -d "$doc/docs" "$root/DEBIAN" "$stage/debian"
-install -m644 docs/monitoring.md docs/linux.md docs/usage.md docs/cuda-trial.md "$doc/docs/"
+install -m644 docs/monitoring.md docs/linux.md docs/market.md docs/usage.md docs/cuda-trial.md "$doc/docs/"
 cat > "$stage/debian/control" <<'CONTROL'
 Source: gpuharvest
 Section: utils
@@ -64,6 +64,11 @@ if "$bin" cuda-trial --help >/dev/null 2>&1; then
     echo "Refusing a package with CUDA execution support" >&2
     exit 1
 fi
+if "$bin" miner-bench --help >/dev/null 2>&1; then
+    echo "Refusing a package with miner execution support" >&2
+    exit 1
+fi
+"$bin" benchmark --replay examples/rigel-etchash.json >/dev/null
 mv "$stage/$name" "$out/$name"
 (cd "$out" && sha256sum "$name" > "$name.sha256" && sha256sum -c "$name.sha256")
 printf 'Package: %s/%s\n' "$out" "$name"

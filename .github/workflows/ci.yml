@@ -40,6 +40,11 @@ jobs:
         run: cargo run --locked -- compare examples/mining.json
       - name: Replay owner reservation and recovery
         run: cargo run --locked -- simulate examples/dry-run.json
+      - name: Test offline miner adapter without hardware or a miner
+        if: runner.os == 'Linux'
+        run: |
+          cargo clippy --locked --workspace --all-targets --features miner-bench -- -D warnings
+          cargo test --locked --features miner-bench offline::
       - name: Build and smoke-test Debian package
         if: runner.os == 'Linux'
         run: ./packaging/linux/build-deb.sh

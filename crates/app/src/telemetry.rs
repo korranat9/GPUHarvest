@@ -329,7 +329,7 @@ mod tests {
     #[tokio::test]
     async fn telemetry_is_local_redacted_and_expires_even_on_stalled_sampler() -> Result<()> {
         let (tx, rx) = watch::channel(None);
-        let app = crate::api::monitor_router(Feed(rx));
+        let app = crate::api::monitor_router(Feed(rx), Default::default());
         let sample = Fleet::default().update(vec![gpu("private-uuid", 0)], "test".into(), 100)?;
         for (host, key, age, status) in [
             ("remote.example", "monitor", 0, 403),

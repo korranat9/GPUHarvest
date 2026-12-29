@@ -76,14 +76,14 @@ impl State {
         }
     }
 
-    #[cfg(any(test, feature = "cuda-trial"))]
+    #[cfg(any(test, feature = "cuda-trial", feature = "miner-bench"))]
     pub fn check_enabled(&self) -> Result<()> {
         self.check_directory()?;
         ensure!(!self.paused()?, "CUDA trial paused");
         Ok(())
     }
 
-    #[cfg(any(test, feature = "cuda-trial"))]
+    #[cfg(any(test, feature = "cuda-trial", feature = "miner-bench"))]
     pub fn acquire(&self) -> Result<File> {
         let dir = self.open()?;
         dir.try_lock().context("another CUDA trial is active")?;

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GPUHarvest · Market</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/dashboard.css" />
+    <link rel="stylesheet" href="/market.css" />
+    <script defer src="/market.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <strong
+          ><svg width="30" height="32" viewBox="0 0 30 32" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M1 9 14 2v7L1 16zm0 11 13-7v7L1 27zm16-7 12-7v7l-12 7zm0 11 12-7v7l-12 7z"
+            /></svg
+          >GPUHarvest</strong
+        >
+        <div class="tabs">
+          <a href="/">Overview</a><a href="/simulator">Handoff</a
+          ><a href="/lab">Mining lab</a>
+          <a href="/dry-run">Dry run</a>
+          <a aria-current="page" href="/market">Market</a>
+        </div>
+      </nav>
+    </header>
+    <main>
+      <div class="heading">
+        <div>
+          <small>NiceHash · Bitkub</small>
+          <h1>Hashpower market</h1>
+        </div>
+        <span id="status" role="status">Connecting</span>
+      </div>
+      <section class="panel" id="notice" hidden></section>
+      <section id="quotes" hidden>
+        <article class="row">
+          <div>
+            <small>BTC / THB · Best bid</small>
+            <h2 id="bid"></h2>
+          </div>
+          <div id="dates"></div>
+        </article>
+        <div id="rates"></div>
+        <p>
+          NiceHash pay rates in BTC per GH/s over 24 hours. Public feeds refresh
+          every two minutes. Timestamps reflect HTTP response dates.
+        </p>
+      </section>
+      <section class="panel" id="projection">
+        <div class="row">
+          <h2>24-hour estimate</h2>
+          <div class="buttons">
+            <button id="recorded" hidden>Local reports</button
+            ><button id="example">Try example</button>
+          </div>
+        </div>
+        <p>
+          Choose GPUHarvest benchmark reports or try two simulated GPUs. Only
+          use normalized reports. Raw miner logs can contain credentials.
+        </p>
+        <form class="controls">
+          <label
+            >Benchmark JSON<input
+              type="file"
+              multiple
+              accept=".json"
+              id="report"
+          /></label>
+          <label
+            >Tariff (THB/kWh)<input
+              id="tariff"
+              type="number"
+              min="0"
+              max="1000"
+              step=".001"
+              value="4.3"
+              required
+          /></label>
+          <label
+            >Combined fees (%)<input
+              id="fee"
+              type="number"
+              min="0"
+              max="100"
+              step=".01"
+              value="0"
+              required
+          /></label>
+        </form>
+        <div id="source"></div>
+        <p id="message" role="status"></p>
+        <div id="results" class="grid"></div>
+      </section>
+      <footer>
+        Local estimates only · No orders, workload control or payouts
+      </footer>
+    </main>
+  </body>
+</html>
