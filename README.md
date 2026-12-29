@@ -16,6 +16,8 @@ GPUHarvest is a Rust development preview. Monitor real NVIDIA GPUs on Linux and 
 | `cargo run --locked -- simulate` | Replay a multi-GPU owner handoff, interrupted background work and recovery. Print the decision history and simulated ledger. |
 | `cargo run --locked -- compare` | A one-day comparison of two fictional mining profiles per simulated GPU, printed as JSON. |
 
+For a real two-card experiment, see [Run a CUDA handoff](docs/cuda-trial.md). The optional Linux build runs two checked kernels, swaps their placements under a paired lease and restores the initial assignments. Execution requires an explicit CLI flag.
+
 Both viewers use [127.0.0.1:8787](http://127.0.0.1:8787) by default. Run one at a time or pass `--port`. See the [monitor guide](docs/monitoring.md) for remote viewing over SSH and an optional hardware check.
 
 ## Try the handoff
@@ -61,7 +63,7 @@ Open [Dry run](http://127.0.0.1:8787/dry-run) from either viewer. Reserve both s
 | Capability | Behavior |
 | --- | --- |
 | Exclusive leases | A group is granted in one step. Each GPU must have enough memory on its own. |
-| Owner priority | Only simulated background work can be asked to yield. Unknown activity blocks new grants. |
+| Owner priority | The simulator reclaims synthetic leases. The optional CUDA trial can stop only its own workers. |
 | Recovery | Expiry and simulated restarts require confirmation before reuse. Stale generations are rejected. |
 | Reproducible decisions | An explicit clock, stable ordering and a SQLite event journal make requests replayable. |
 | Local tools | CLI, scenario viewer and an optional bearer-authenticated simulation API. |

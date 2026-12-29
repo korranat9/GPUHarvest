@@ -6,6 +6,8 @@ mod simulator;
 mod store;
 #[cfg(any(target_os = "linux", test))]
 mod telemetry;
+#[cfg(any(test, all(target_os = "linux", feature = "cuda-trial")))]
+mod trial;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -53,6 +55,16 @@ enum Command {
     /// Read real GPU telemetry once via /usr/bin/nvidia-smi (Linux only).
     #[cfg(target_os = "linux")]
     Inspect,
+    /// Check eligibility for a bounded two-GPU CUDA handoff.
+    #[cfg(all(target_os = "linux", feature = "cuda-trial"))]
+    CudaTrial {
+        /// Launch the embedded CUDA diagnostics after preflight.
+        #[arg(long)]
+        execute: bool,
+        /// Permit sharing idle devices with resident GPU clients.
+        #[arg(long)]
+        allow_resident: bool,
+    },
     /// Read NVIDIA telemetry continuously and host a loopback dashboard.
     #[cfg(target_os = "linux")]
     Monitor {
@@ -158,6 +170,14 @@ async fn main() -> Result<()> {
         }
         #[cfg(target_os = "linux")]
         Command::Inspect => return print_json(&inspect::read()?),
+        #[cfg(all(target_os = "linux", feature = "cuda-trial"))]
+        Command::CudaTrial {
+            execute,
+            allow_resident,
+        } => {
+            anyhow::ensure!(!(dry_run && execute), "--dry-run conflicts with --execute");
+            return print_json(&trial::linux::run(execute, allow_resident)?);
+        }
         #[cfg(target_os = "linux")]
         Command::Monitor { port } => {
             anyhow::ensure!(!dry_run, "monitor requires live hardware access");

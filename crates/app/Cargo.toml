@@ -26,3 +26,7 @@ tower = { version = "0.5", features = ["util"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nvml-wrapper = "0.13.0"
+tempfile = { version = "3", optional = true }
+
+[features]
+cuda-trial = ["dep:tempfile"]
