@@ -144,6 +144,7 @@ struct Change {
 }
 #[derive(Default)]
 struct Planner {
+    paused: bool,
     settings: Settings,
     cooling: BTreeMap<u32, u64>,
     running: BTreeMap<u32, (String, u64)>,
@@ -244,7 +245,9 @@ impl Planner {
         for (id, (health, temperature_c, power_mw)) in inventory {
             let all = profiles.remove(&id).unwrap_or_default();
             let mut choices = all.clone();
-            let restriction = if health == Health::Ready {
+            let restriction = if self.paused && health == Health::Ready {
+                Some("Paused by operator")
+            } else if health == Health::Ready {
                 self.settings
                     .restrict(id, sample.sampled_at_ms, tariff_milli_thb_kwh, &mut choices)
             } else {
@@ -360,6 +363,24 @@ fn clock() -> u64 {
         .as_millis() as u64
 }
 
+async fn load_pause(pool: &sqlx::SqlitePool) -> Result<bool> {
+    sqlx::query("CREATE TABLE IF NOT EXISTS shadow_pause (id INTEGER PRIMARY KEY CHECK(id=1), paused INTEGER NOT NULL CHECK(paused IN (0,1)))").execute(pool).await?;
+    Ok(
+        sqlx::query_scalar::<_, bool>("SELECT paused FROM shadow_pause WHERE id=1")
+            .fetch_optional(pool)
+            .await?
+            .unwrap_or(false),
+    )
+}
+
+async fn save_pause(pool: &sqlx::SqlitePool, paused: bool) -> Result<()> {
+    sqlx::query("INSERT OR REPLACE INTO shadow_pause VALUES(1,?)")
+        .bind(paused)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
     ensure!(
         options.port != options.monitor_port,
@@ -390,6 +411,8 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
     let save_rules = prices.clone();
     let settings = std::sync::Arc::new(tokio::sync::Mutex::new(pool.clone()));
     let editing = settings.clone();
+    let control = settings.clone();
+    let (pause_tx, pause_rx) = tokio::sync::watch::channel(load_pause(&pool).await?);
     let reporting = pool.clone();
     let runtime = tokio::runtime::Handle::current();
     let (tx, rx) = tokio::sync::watch::channel(None);
@@ -425,6 +448,7 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
             }
             let observed = frame.as_ref().map_or(now, |f| f.sample.sampled_at_ms);
             options.tariff_milli_thb_kwh = Some(planner.settings.price(observed));
+            planner.paused = *pause_rx.borrow();
             let result = planner.tick(frame, options, now);
             if let Err(err) = runtime.block_on(ledger.save(&mut planner, result.as_ref().ok(), now))
             {
@@ -452,6 +476,7 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
             let deadline = result.as_ref().map_or(now + 3000, |v| v.valid_until_ms);
             let data = serde_json::json!({
                 "mode":"simulation",
+                "paused":planner.paused,
                 "peak":planner.settings.is_peak(observed),
                 "tariff_milli_thb_kwh":options.tariff_milli_thb_kwh,
                 "fee_bps":options.fee_bps,
@@ -477,7 +502,31 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
     }
     let manual = latest.clone();
     let policy = prices.clone();
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Pause {
+        paused: bool,
+    }
     let app = Router::new()
+        .route(
+            "/api/v1/shadow/pause",
+            axum::routing::post(
+                move |headers: HeaderMap, Json(request): Json<Pause>| async move {
+                    if !api::local(&headers, "shadow") {
+                        return Err(StatusCode::FORBIDDEN);
+                    }
+                    let pool = control.lock().await;
+                    save_pause(&pool, request.paused)
+                        .await
+                        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+                    pause_tx
+                        .send(request.paused)
+                        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                    Ok(StatusCode::NO_CONTENT)
+                },
+            ),
+        )
+        .merge(crate::pearl::routes())
         .route(
             "/api/v1/shadow/pearl",
             axum::routing::post(
@@ -992,5 +1041,30 @@ mod tests {
             assert!(p.running.contains_key(&1));
             assert_eq!(v.rows[0].efficiency["Autolykos"], 10.0);
         }
+    }
+
+    #[tokio::test]
+    async fn pause_survives_restart_and_rechecks_protected_devices() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("pause.db");
+        let book = ledger::Ledger::open(&path, OPTIONS.monitor_port).await?;
+        assert!(!load_pause(&book.pool).await?);
+        let mut p = Planner::default();
+        p.tick(Ok(frame(T)), OPTIONS, T)?;
+        assert_eq!(p.running.len(), 2);
+        save_pause(&book.pool, true).await?;
+        drop(book);
+        let book = ledger::Ledger::open(&path, OPTIONS.monitor_port).await?;
+        p.paused = load_pause(&book.pool).await?;
+        p.tick(Ok(frame(T + 1000)), OPTIONS, T + 1000)?;
+        assert!(p.running.is_empty());
+        save_pause(&book.pool, false).await?;
+        p.paused = load_pause(&book.pool).await?;
+        let mut f = frame(T + 2000);
+        f.sample.devices[0].health = Health::External;
+        p.tick(Ok(f), OPTIONS, T + 2000)?;
+        assert_eq!(p.running.len(), 1);
+        assert!(p.running.contains_key(&1));
+        Ok(())
     }
 }

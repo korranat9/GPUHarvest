@@ -1,4 +1,5 @@
 //! Only the checksum-pinned offline benchmark is accepted. No pool, wallet or user arguments.
+use crate::binary::DIGEST;
 use crate::{
     miner::{Algorithm, Benchmark, ResultRow, Source},
     trial_state::storage::State,
@@ -8,10 +9,9 @@ use nvml_wrapper::{
     Nvml,
     enum_wrappers::device::{ComputeMode, TemperatureSensor},
 };
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
-    fs::{self, File},
+    fs,
     io::{Read, Seek},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
@@ -20,7 +20,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-const DIGEST: &str = "23c3719c7f949d6074fd3505928116df52de0e95e18a0a9e8c966b276b08e4ee";
 const WARMUP: u64 = 12;
 const MIB: u64 = 1 << 20;
 const POLL: Duration = Duration::from_millis(250);
@@ -306,14 +305,7 @@ fn monitor(
 pub fn run(opts: Options) -> Result<serde_json::Value> {
     let state = State::local()?;
     let _lock = state.acquire()?;
-    let mut bytes = Vec::new();
-    let file = File::open(&opts.binary)?;
-    ensure!(file.metadata()?.is_file(), "expected a regular executable");
-    file.take(16 * MIB).read_to_end(&mut bytes)?;
-    ensure!(
-        format!("{:x}", Sha256::digest(&bytes)) == DIGEST,
-        "unapproved binary digest"
-    );
+    let bytes = crate::binary::verified(&opts.binary)?;
     ensure!(Path::new("/usr/bin/bwrap").is_file(), "Bubblewrap required");
     let nvml = Nvml::init()?;
     let base = read(&nvml, opts.gpu)?;

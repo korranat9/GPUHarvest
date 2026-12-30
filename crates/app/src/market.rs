@@ -70,7 +70,7 @@ pub fn client(secure: bool) -> ureq::Agent {
         .into()
 }
 
-fn get(agent: &ureq::Agent, url: &str) -> Result<(u64, Vec<u8>)> {
+pub(crate) fn get(agent: &ureq::Agent, url: &str) -> Result<(u64, Vec<u8>)> {
     let mut response = agent.get(url).call()?;
     ensure!(response.status() == 200, "expected an HTTP 200 response");
     let date = response

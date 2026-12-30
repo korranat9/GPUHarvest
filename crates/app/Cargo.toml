@@ -21,6 +21,7 @@ sqlx = { version = "0.8.6", default-features = false, features = ["sqlite", "run
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "net"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 httpdate = "1"
+sha2 = "0.10"
 
 [dev-dependencies]
 tempfile = "3"
@@ -28,9 +29,8 @@ tower = { version = "0.5", features = ["util"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nvml-wrapper = "0.13.0"
-sha2 = { version = "0.10", optional = true }
 tempfile = { version = "3", optional = true }
 
 [features]
 cuda-trial = ["dep:tempfile"]
-miner-bench = ["dep:tempfile", "dep:sha2"]
+miner-bench = ["dep:tempfile"]

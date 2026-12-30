@@ -29,17 +29,32 @@
           <h1>GPU assignments</h1>
         </div>
       </div>
+      <div class="fields">
+        <button id="pause" disabled>Pause simulation</button
+        ><span id="pauseStatus" role="status"></span>
+      </div>
       <p role="status" id="summary">Waiting for the monitor…</p>
       <div id="alerts" role="alert" hidden></div>
       <section id="devices" aria-label="Simulated assignments"></section>
       <section class="player">
-        <small>Manual scenario · No live PRL feed</small>
+        <small>Manual yield · Optional market quote</small>
         <h2>Pearl profitability</h2>
         <p>
           Enter a per-GPU daily yield before fees, the PRL price and board
           watts. The break-even estimate holds the current tariff constant.
           Compare below to apply your weekly hours and time-of-use rates.
         </p>
+        <div class="fields">
+          <button id="quotePrl" type="button">Use CoinGecko price</button
+          ><a
+            class="navlink"
+            href="https://www.coingecko.com/en/coins/pearl-research"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Data by CoinGecko</a
+          >
+        </div>
+        <p id="quoteInfo" role="status"></p>
         <form id="pearl" class="fields">
           <label
             >PRL per day<input
@@ -90,8 +105,8 @@
         <p id="prlStatus" role="status"></p>
         <div id="prlTable"></div>
         <p>
-          Preview only. No PRL miner or live PRL feed. No changes to assignments
-          or the ledger.
+          Preview only. No PRL miner or automated yield feed. No changes to
+          assignments or the ledger.
         </p>
       </section>
       <section class="player">

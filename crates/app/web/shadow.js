@@ -227,6 +227,7 @@ async function poll() {
     if (!res.ok) throw Error();
     const {
       view: v,
+      paused,
       error,
       changes,
       peak,
@@ -234,6 +235,7 @@ async function poll() {
       tariff_milli_thb_kwh: tariff,
       fee_bps: fee,
     } = await res.json();
+    renderPause(paused);
     renderLedger(ledger);
     if (!browsing) renderChanges(changes);
     clearTimeout(expiry);
@@ -440,6 +442,7 @@ function resetPreview() {
 $("pearl").addEventListener("input", resetPreview);
 $("prlControls").addEventListener("change", resetPreview);
 $("prlRun").onclick = async () => {
+  expireQuote();
   if (!$("pearl").reportValidity()) return;
   resetPreview();
   const rev = trialRevision;
@@ -532,5 +535,90 @@ $("prlRun").onclick = async () => {
         "Comparison unavailable. Check fresh benchmark and price data.";
   } finally {
     if (rev === trialRevision) $("prlRun").disabled = false;
+  }
+};
+
+let pausedState = false,
+  pendingPause = null;
+function renderPause(paused) {
+  pausedState = paused;
+  if (pendingPause !== null && pendingPause !== paused) return;
+  pendingPause = null;
+  $("pause").disabled = false;
+  $("pause").textContent = paused ? "Resume simulation" : "Pause simulation";
+  $("pauseStatus").textContent = paused
+    ? "Paused across restarts · Monitoring continues"
+    : "";
+}
+$("pause").onclick = async () => {
+  pendingPause = !pausedState;
+  $("pause").disabled = true;
+  $("pauseStatus").textContent = "Saving…";
+  try {
+    const response = await fetch("/api/v1/shadow/pause", {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ paused: pendingPause }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!response.ok) throw Error();
+  } catch {
+    pendingPause = null;
+    $("pauseStatus").textContent = "Update unconfirmed. Waiting for status.";
+  }
+};
+let expiryPrl = 0,
+  quoteVersion = 0;
+$("pricePrl").addEventListener("input", () => {
+  quoteVersion++;
+  expiryPrl = 0;
+  $("quoteInfo").textContent = "Manual price";
+});
+function expireQuote() {
+  if (expiryPrl && Date.now() >= expiryPrl) {
+    $("pricePrl").value = "";
+    expiryPrl = 0;
+    $("quoteInfo").textContent =
+      "Price expired. Fetch again or enter a manual price.";
+    resetPreview();
+    pearl();
+  }
+}
+setInterval(expireQuote, 1000);
+$("quotePrl").onclick = async () => {
+  const version = ++quoteVersion;
+  $("quotePrl").disabled = true;
+  $("quoteInfo").textContent = "Fetching PEARL/THB…";
+  try {
+    const res = await fetch("/api/v1/shadow/pearl/price", {
+      headers,
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) throw Error();
+    const q = await res.json();
+    if (version !== quoteVersion) return;
+    expiryPrl = (q.last_updated_at + 300) * 1000;
+    $("pricePrl").value = q.thb;
+    $("quoteInfo").textContent =
+      "CoinGecko · PEARL/THB · " +
+      stamp(q.last_updated_at * 1000) +
+      " · Expires " +
+      time(expiryPrl);
+    resetPreview();
+    pearl();
+    expireQuote();
+  } catch {
+    if (version === quoteVersion) {
+      if (expiryPrl) {
+        $("pricePrl").value = "";
+        expiryPrl = 0;
+        resetPreview();
+        pearl();
+      }
+      $("quoteInfo").textContent =
+        "Quote unavailable. Enter a manual price or retry later.";
+    }
+  } finally {
+    $("quotePrl").disabled = false;
   }
 };

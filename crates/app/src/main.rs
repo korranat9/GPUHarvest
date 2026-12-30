@@ -1,4 +1,5 @@
 mod api;
+mod binary;
 mod dry_run;
 #[cfg(any(target_os = "linux", test))]
 mod inspect;
@@ -6,6 +7,7 @@ mod market;
 mod miner;
 #[cfg(all(target_os = "linux", feature = "miner-bench"))]
 mod offline;
+mod pearl;
 mod shadow;
 mod simulator;
 mod store;
@@ -43,6 +45,10 @@ struct Cli {
 enum Command {
     /// Check the bundled handoff without accessing hardware.
     Doctor,
+    /// Verify a Linux lolMiner 1.98a binary without executing it.
+    MinerCheck {
+        binary: PathBuf,
+    },
     /// Check a pinned lolMiner binary or run a single offline GPU experiment.
     #[cfg(all(target_os = "linux", feature = "miner-bench"))]
     MinerBench(offline::Options),
@@ -230,6 +236,12 @@ async fn main() -> Result<()> {
                     "tariff_milli_thb_kwh":tariff_milli_thb_kwh, "fee_bps":fee_bps}));
             }
             return print_json(&quote);
+        }
+        Command::MinerCheck { binary } => {
+            binary::verified(&binary)?;
+            return print_json(
+                &serde_json::json!({"verified_sha256":binary::DIGEST,"executed":false,"release":"lolMiner 1.98a Linux"}),
+            );
         }
         Command::Doctor => {
             let events: Vec<Event> = serde_json::from_str(simulator::DEMO)?;

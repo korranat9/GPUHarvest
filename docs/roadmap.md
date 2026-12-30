@@ -18,6 +18,17 @@ This is a development preview. Each stage needs its own tests and review before 
 | Owner integrations | Inference, media and gaming lifecycle, Windows pilot | Exercise cancellation, simultaneous clients and measured handoff latency. |
 | Energy and extensions | Tariffs, solar and battery policies, versioned adapters | Replay failure cases before enabling decisions from external inputs. |
 
+## Phase 1 checklist
+
+- [x] Compare measured profiles using market quotes, weekly schedules, time-of-use prices and per-device policies.
+- [x] Persist shadow history and pause state. Review daily and monthly estimates, 24-hour previews and 7/30-day replay coverage.
+- [x] Add optional PEARL pricing for scenario comparison. Yield and power still require operator input.
+- [x] Verify a pinned executable offline. A separate supervised Ergo pool trial observed one accepted share and a protective stop. This establishes connectivity only.
+- [ ] Build a single-device preflight report covering UUID, client identities, thermal headroom, free memory and telemetry age. Reject unknown clients by default.
+- [ ] Test a bounded supervisor with a fake worker first. Cover client arrival, telemetry loss, watchdog expiry, disconnect, child cleanup and crash recovery. Never resume live work automatically after restart.
+- [ ] Verify explicit opt-in, emergency stop and owner reclaim on hardware. Compare client identities, memory and power limits before and after each run.
+- [ ] Reconcile accepted and rejected shares with pool records and measured energy before reporting realized income. Keep estimates separate.
+
 ## Current limits
 
 Simulation uses exclusive leases and manual time. The Linux NVML viewer is read-only. Mining lab uses synthetic profiles. The separate market page can price real measurements. Pool adapters, unattended workload supervision, payout accounting, live workload recovery, tuning and automated service installation remain deferred. Shadow decisions never reach hardware or change the scenario journal.

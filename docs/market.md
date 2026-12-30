@@ -193,7 +193,7 @@ The optional offline diagnostic also aborts when the current reading reaches at 
 
 ## Pearl scenario
 
-The browser-only PRL calculator uses manual inputs. Enter daily PRL before fees, THB per PRL, board power and total fee percentage. If yield already includes a fee, exclude it from the fee input. The calculation holds the active tariff constant for one day. Break-even yield equals daily energy cost divided by the retained value per PRL. The flat-rate calculation runs in the browser.
+Choose **Use CoinGecko price** to request a [CoinGecko](https://www.coingecko.com/en/coins/pearl-research) THB quote for `pearl-2`, or type a manual price. The worker caches results for one minute. Quotes expire five minutes after the provider timestamp. A manual edit overrides a pending request. Enter daily PRL before fees, THB per PRL, board power and total fee percentage. If yield already includes a fee, exclude it from the fee input. The calculation holds the active tariff constant for one day. Break-even yield equals daily energy cost divided by the retained value per PRL. The flat-rate calculation runs in the browser.
 
 Select one GPU and choose **Compare next 24 hours**. The local shadow worker simulates three alternatives using the same saved weekly settings, TOU rates and device limits.
 
@@ -201,6 +201,12 @@ Select one GPU and choose **Compare next 24 hours**. The local shadow worker sim
 - **PRL only** applies the manually entered revenue, fees and power. The comparison rounds daily gross down to milli-THB, power up to whole watts and fees to the nearest basis point.
 - **Automatic mix** adds the manual profile to the measured candidates. The simulator applies normal dwell and switching rules and leaves unprofitable minutes idle.
 
-The comparison starts at the next whole minute. **Assume existing work finishes** makes external cards available for the preview only. Thermal holds still apply. The manual scenario has no PRL miner or live price feed. It never writes assignments, settings or ledger totals. Changing the inputs clears the result.
+The comparison starts at the next whole minute. **Assume existing work finishes** makes external cards available for the preview only. Thermal holds still apply. PRL yield remains a manual assumption. The scenario cannot start a PRL miner. It never writes assignments, settings or ledger totals. Changing the inputs clears the result.
 
 Local clients can send a JSON object with `device`, `gross_milli_thb_day`, `watts`, `fee_bps` and `assume_free` to `POST /api/v1/shadow/pearl` with the usual shadow header. The response includes projected costs, hourly net amounts and minutes per profile.
+
+## Operator controls
+
+**Pause simulation** persists in the shadow ledger. The worker applies the change on its next planning cycle. Resume checks current telemetry and policy restrictions again. This control cannot stop external processes. Local clients can post `{"paused":true}` or `{"paused":false}` to `/api/v1/shadow/pause` with the shadow header. Check the snapshot for the applied state.
+
+Run `gpuharvest miner-check /path/to/lolMiner` to compare a local file with the pinned Linux 1.98a SHA-256 digest without executing it. A mismatch returns a nonzero exit code. The Linux offline benchmark independently verifies the bytes it stages. A match alone says nothing about GPU readiness or pool connectivity.
