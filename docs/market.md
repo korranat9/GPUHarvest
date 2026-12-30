@@ -158,3 +158,15 @@ Open [Settings](http://127.0.0.1:8788/settings) on the shadow dashboard. Both we
 - **GPU limits** uses monitor indices. Disable a card, exclude peak periods, cap benchmark watts or set a minimum daily net estimate. Zero removes the corresponding numeric filter. Unconfigured GPUs follow global rules. Hardware health, resident processes and fresh inputs remain mandatory. Recheck policy mappings if the inventory changes.
 
 The ledger stores the last saved settings. An explicit CLI tariff overrides only the base for that session. The legacy tariff route edits only the base. Use `GET /api/v1/shadow/settings` to read the full configuration and `POST` the entire edited JSON document with the same shadow header. Window days run Monday through Sunday, times are minutes from midnight, and prices and minimum net values use thousandths of a baht.
+
+## Compare the next 24 hours
+
+Open [Forecast](http://127.0.0.1:8788/settings#forecast) from the shadow dashboard. Edit the weekly windows, rates or GPU rules and select **Compare policies**. The preview compares your unsaved draft with the current settings. It cannot change assignments, history or totals. Only **Save settings** applies edits to the simulator.
+
+Both simulations start idle at the next whole minute with one fresh snapshot of benchmark profiles, market prices, fees and device health. They hold those observations constant for 1,440 minutes. **Assume existing workloads finish** treats external devices as available in the preview only. Hot, unknown and stale devices stay protected. This scenario assumption is never saved.
+
+Each minute uses the applicable Bangkok tariff, schedule, profile limits and switching rules. Both use zero switching costs. A losing or blocked minute stays idle and contributes zero. Each bar represents one hour from the forecast start. Select a bar for its net amounts. The amber strip shows draft peak periods. Best times are contiguous minutes tied for the highest positive net rate across the fleet. The displayed THB/hour is a rate, even for shorter windows.
+
+The preview is a point-in-time estimate. It cannot predict market movements, future owner activity or actual earnings. Compare again for fresh inputs. An unavailable monitor or expired input blocks new previews.
+
+For local API use, send JSON to `POST /api/v1/shadow/forecast` with the usual shadow header. Supply `draft` as a complete settings object and `assume_free` as a boolean. The response includes the start in Unix milliseconds, quote timestamp in Unix seconds, hourly net THB, totals and half-open intervals in minutes from the start.

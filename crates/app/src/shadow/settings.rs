@@ -69,7 +69,7 @@ impl Default for Settings {
     }
 }
 impl Settings {
-    fn valid(&self) -> bool {
+    pub(super) fn valid(&self) -> bool {
         self.flat <= 1_000_000
             && self.peak_price <= 1_000_000
             && self.peak.valid()

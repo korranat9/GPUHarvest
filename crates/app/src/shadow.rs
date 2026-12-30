@@ -1,4 +1,5 @@
 //! Read-only observation and persistent simulated assignments. No executor.
+mod forecast;
 mod ledger;
 mod settings;
 use crate::{
@@ -79,6 +80,8 @@ fn observe(agent: &ureq::Agent, port: u16) -> Result<Frame> {
 
 #[derive(Serialize)]
 struct Row {
+    #[serde(skip)]
+    profiles: Vec<Profile>,
     restriction: Option<&'static str>,
     index: u32,
     health: Health,
@@ -189,7 +192,8 @@ impl Planner {
         }
         let mut rows = Vec::new();
         for (id, health) in inventory {
-            let mut choices = profiles.remove(&id).unwrap_or_default();
+            let all = profiles.remove(&id).unwrap_or_default();
+            let mut choices = all.clone();
             let restriction = if health == Health::Ready {
                 self.settings
                     .restrict(id, sample.sampled_at_ms, tariff_milli_thb_kwh, &mut choices)
@@ -222,6 +226,7 @@ impl Planner {
             .evaluate()
             .map_err(anyhow::Error::msg)?;
             rows.push(Row {
+                profiles: all,
                 restriction,
                 index: id,
                 health,
@@ -322,6 +327,8 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
     );
     let initial = Settings::load(&pool, options.tariff_milli_thb_kwh.unwrap_or(4300)).await?;
     let (prices, mut updates) = tokio::sync::watch::channel(initial);
+    let baseline = prices.clone();
+    let (publish, latest) = tokio::sync::watch::channel(None);
     let read_rules = prices.clone();
     let save_rules = prices.clone();
     let settings = std::sync::Arc::new(tokio::sync::Mutex::new(pool.clone()));
@@ -356,6 +363,7 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
                 eprintln!("Shadow ledger commit failed: {err:#}");
                 return;
             }
+            publish.send_replace(result.as_ref().ok().map(forecast::Snapshot::from));
             let current = match &result {
                 Err(err) => vec![err.to_string()],
                 Ok(v) => v
@@ -400,6 +408,25 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
         tariff_milli_thb_kwh: u32,
     }
     let app = Router::new()
+        .route(
+            "/api/v1/shadow/forecast",
+            axum::routing::post(
+                move |headers: HeaderMap, Json(request): Json<forecast::Request>| async move {
+                    if !api::local(&headers, "shadow") {
+                        return Err(StatusCode::FORBIDDEN);
+                    }
+                    if latest.has_changed().is_err() {
+                        return Err(StatusCode::SERVICE_UNAVAILABLE);
+                    }
+                    let snapshot = latest
+                        .borrow()
+                        .clone()
+                        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+                    let rules = baseline.borrow().clone();
+                    forecast::compare(snapshot, rules, request, options.fee_bps).await
+                },
+            ),
+        )
         .route(
             "/settings",
             get(async || axum::response::Html(include_str!("../web/settings.html"))),

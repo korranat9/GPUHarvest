@@ -60,7 +60,42 @@
           </p>
           <div id="devicesForm"></div>
         </section>
+        <section class="player" id="forecast">
+          <small>04 · Simulation only</small>
+          <h2>24-hour profit forecast</h2>
+          <p>
+            Edit the settings above to compare an unsaved draft against the
+            current policy. Both start idle and use the same fixed market rates
+            and benchmarks for 24 hours.
+          </p>
+          <label
+            ><input id="free" type="checkbox" />Assume existing workloads finish
+            before the forecast</label
+          >
+          <button type="button" id="preview" disabled>Compare policies</button>
+          <p role="status" id="forecastStatus"></p>
+          <div id="comparison" hidden>
+            <div id="delta"></div>
+            <div id="figures"></div>
+            <h3>Hourly net · THB</h3>
+            <div class="key">
+              <span>Current</span><span>Draft</span><span>Draft peak</span>
+            </div>
+            <div id="bars"></div>
+            <svg
+              id="strip"
+              viewBox="0 0 1440 8"
+              preserveAspectRatio="none"
+              aria-label="Draft peak intervals"
+            ></svg>
+            <div id="axis"></div>
+            <p id="hour"></p>
+            <div id="windows"></div>
+            <p id="basis"></p>
+          </div>
+        </section>
         <div class="savebar">
+          <button type="button" id="jump">Forecast</button>
           <button type="submit" id="save" disabled>Save settings</button
           ><span role="status" id="feedback">Loading…</span>
         </div>

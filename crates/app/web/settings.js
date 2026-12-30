@@ -132,6 +132,9 @@ async function init() {
     $("devicesForm").append(box);
   }
   $("save").disabled = false;
+  $("preview").disabled = false;
+  compare();
+  if (location.hash === "#forecast") $("forecast").scrollIntoView();
   $("feedback").textContent = "Changes affect simulated work only.";
 }
 const milli = (id) => Math.round($(id).valueAsNumber * 1000);
@@ -140,21 +143,8 @@ $("rules").onsubmit = async (e) => {
   if ($("save").disabled) return;
   $("save").disabled = true;
   try {
-    const devices = {};
-    for (const id of ids)
-      devices[id] = {
-        enabled: $("gpu" + id).checked,
-        off_peak_only: $("off" + id).checked,
-        max_w: $("watts" + id).valueAsNumber,
-        minimum_net: milli("net" + id),
-      };
-    const payload = {
-      flat: milli("flat"),
-      peak_price: milli("peakPrice"),
-      schedule: interval("schedule"),
-      peak: interval("peak"),
-      devices,
-    };
+    const payload = draft();
+    invalidate();
     const res = await fetch(endpoint, {
       method: "POST",
       headers,
@@ -162,6 +152,7 @@ $("rules").onsubmit = async (e) => {
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) throw Error("Settings rejected. Check the values and retry.");
+    compare();
     $("feedback").textContent = "Saved. Applies on the next observation.";
   } catch (err) {
     $("feedback").textContent = err.message;
@@ -172,3 +163,209 @@ $("rules").onsubmit = async (e) => {
 init().catch(() => {
   $("feedback").textContent = "Settings unavailable. Reload to retry.";
 });
+
+function draft() {
+  const devices = {};
+  for (const id of ids)
+    devices[id] = {
+      enabled: $("gpu" + id).checked,
+      off_peak_only: $("off" + id).checked,
+      max_w: $("watts" + id).valueAsNumber,
+      minimum_net: milli("net" + id),
+    };
+  return {
+    flat: milli("flat"),
+    peak_price: milli("peakPrice"),
+    schedule: interval("schedule"),
+    peak: interval("peak"),
+    devices,
+  };
+}
+let revision = 0;
+function invalidate() {
+  revision++;
+  $("comparison").hidden = true;
+  $("forecastStatus").textContent =
+    "Draft changed. Compare again to update the forecast.";
+  $("preview").disabled = false;
+}
+$("rules").addEventListener("input", invalidate);
+$("jump").onclick = () => $("forecast").scrollIntoView();
+$("preview").onclick = compare;
+const money = (x) => x.toFixed(5);
+function render({
+  current,
+  draft,
+  start,
+  quote_s,
+  fee_bps,
+  protected: blocked,
+  assume_free,
+}) {
+  const time = (minute) =>
+    new Date(start + minute * 60000).toLocaleString("en-GB", {
+      timeZone: "Asia/Bangkok",
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+  const diff = draft.total.net - current.total.net;
+  $("delta").textContent =
+    blocked &&
+    !assume_free &&
+    current.total.gpu_minutes === 0 &&
+    draft.total.gpu_minutes === 0
+      ? "No eligible work. Check availability and margins."
+      : diff === 0
+        ? "Equal projected net"
+        : "Draft " +
+          (diff > 0 ? "gains " : "loses ") +
+          money(Math.abs(diff)) +
+          " THB over 24 hours";
+  $("figures").replaceChildren();
+  for (const [label, key] of [
+    ["24 hours", null],
+    ["Revenue", "gross"],
+    ["Fees", "fees"],
+    ["Electricity", "energy"],
+    ["Net THB", "net"],
+    ["Energy (kWh)", "kwh"],
+    ["GPU-hours", "gpu_minutes"],
+  ]) {
+    const row = element("div");
+    row.append(element("span", label));
+    for (const [title, data] of [
+      ["Current", current],
+      ["Draft", draft],
+    ])
+      row.append(
+        element(
+          "strong",
+          key
+            ? money(data.total[key] / (key === "gpu_minutes" ? 60 : 1))
+            : title,
+        ),
+      );
+    $("figures").append(row);
+  }
+  const max = Math.max(...current.hours, ...draft.hours, 1e-12);
+  $("bars").replaceChildren();
+  const range = (a, b) => time(a) + " – " + time(b);
+  for (let i = 0; i < 24; i++) {
+    const button = element("button");
+    button.type = "button";
+    const text =
+      range(i * 60, i * 60 + 60) +
+      " · Current " +
+      money(current.hours[i]) +
+      " · Draft " +
+      money(draft.hours[i]) +
+      " THB";
+    button.setAttribute("aria-label", text);
+    const show = () => {
+      $("hour").textContent = text;
+    };
+    button.onclick = button.onfocus = button.onmouseenter = show;
+    for (const data of [current, draft]) {
+      const ns = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("viewBox", "0 0 10 100");
+      svg.setAttribute("preserveAspectRatio", "none");
+      const h = (100 * data.hours[i]) / max;
+      const rect = document.createElementNS(ns, "rect");
+      rect.setAttribute("width", 10);
+      rect.setAttribute("height", h);
+      rect.setAttribute("y", 100 - h);
+      svg.append(rect);
+      button.append(svg);
+    }
+    $("bars").append(button);
+    if (i === 0) show();
+  }
+  $("strip").replaceChildren(
+    ...draft.peaks.map(([a, b]) => {
+      const rect = document.createElementNS(
+        "http://www.w3.org/2000/svg",
+        "rect",
+      );
+      rect.setAttribute("x", a);
+      rect.setAttribute("width", b - a);
+      rect.setAttribute("height", 8);
+      return rect;
+    }),
+  );
+  $("axis").replaceChildren(
+    ...[0, 6, 12, 18, 24].map((h) => element("span", time(h * 60).slice(-5))),
+  );
+  $("windows").replaceChildren();
+  for (const [label, data] of [
+    ["Current", current],
+    ["Draft", draft],
+  ]) {
+    const box = element("div");
+    box.append(element("strong", label + " · Best times"));
+    box.append(
+      element(
+        "div",
+        data.best.length
+          ? data.best.map(([a, b]) => range(a, b)).join(" / ") +
+              " · " +
+              money(data.best_hourly_thb) +
+              " THB/hour"
+          : "No profitable eligible window. Stay idle.",
+      ),
+    );
+    $("windows").append(box);
+  }
+  $("windows").append(
+    element(
+      "p",
+      draft.peaks.length
+        ? "Draft peak · " + draft.peaks.map(([a, b]) => range(a, b)).join(" / ")
+        : "No peak hours in draft.",
+    ),
+  );
+  $("basis").textContent =
+    range(0, 1440) +
+    " ICT · Rates observed " +
+    time((quote_s * 1000 - start) / 60000) +
+    " · Fees " +
+    fee_bps / 100 +
+    "% · " +
+    blocked +
+    " protected now. " +
+    (assume_free
+      ? "Existing workloads assumed finished. Heat and missing data still block work."
+      : "Availability held constant.") +
+    " Unprofitable time earns zero. Select an hour for details.";
+  $("comparison").hidden = false;
+  $("forecastStatus").textContent =
+    "Preview only. Save settings to apply the draft.";
+}
+async function compare() {
+  if (!$("rules").reportValidity()) return;
+  const version = ++revision;
+  $("preview").disabled = true;
+  $("comparison").hidden = true;
+  $("forecastStatus").textContent = "Comparing policies…";
+  try {
+    const res = await fetch("/api/v1/shadow/forecast", {
+      headers,
+      method: "POST",
+      body: JSON.stringify({ draft: draft(), assume_free: $("free").checked }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok)
+      throw Error(
+        "Forecast unavailable. Check settings, fresh quotes, telemetry and benchmark reports.",
+      );
+    const data = await res.json();
+    if (version === revision) render(data);
+  } catch (err) {
+    if (version === revision) $("forecastStatus").textContent = err.message;
+  } finally {
+    if (version === revision) $("preview").disabled = false;
+  }
+}
