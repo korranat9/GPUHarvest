@@ -82,7 +82,7 @@ struct Track {
 impl Track {
     fn assess(&mut self, m: &Metrics) -> Health {
         match m.temperature_c {
-            Some(75..) => self.hot = true,
+            Some(72..) => self.hot = true,
             Some(..=65) => self.hot = false,
             _ => {}
         }

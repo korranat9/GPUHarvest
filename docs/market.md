@@ -182,3 +182,15 @@ Both rolling windows end at the last complete minute. Each minute uses the lates
 The replay assumes all benchmarked devices were available. It applies the current fee and latest stored reference speeds and watts to historical prices, including dates before those measurements. Reference measurements remain usable for historical scenarios after the live freshness window expires. The live scheduler still requires fresh reports. Results estimate hypothetical hashpower sales and exclude actual pool payouts, downtime and historical owner activity.
 
 Local clients can send the complete draft settings as JSON to `POST /api/v1/shadow/backtest` with the shadow header. The response contains coverage in minutes, both cost summaries, daily results and sampled prices. Bid values use satang and paying rates use femto-BTC per GH/s per day.
+
+## Thermal holds and efficiency
+
+The shadow dashboard shows sampled board watts and temperature alongside benchmark MH/s per watt. Compare efficiency within the same algorithm. The ratio uses the measured mean speed and mean board watts, including any resident load. It cannot predict a payout across algorithms.
+
+The simulator holds a device at 72 °C or above. It checks recent monitor samples for spikes between polls and waits at least 30 seconds from the last observed high reading and for a reading of 65 °C or less. Missing temperature blocks eligibility. Normal health, schedule and owner checks still apply. These are application thresholds. Shadow mode cannot stop external miners or change clocks, fans or power limits.
+
+The optional offline diagnostic also aborts when the current reading reaches at least 67 °C and increases by 3 °C or more from the previous poll. The nominal polling interval is 250 ms. Overshoot between samples remains possible.
+
+## Pearl scenario
+
+The browser-only PRL calculator uses manual inputs. Enter daily PRL before fees, THB per PRL, board power and total fee percentage. If yield already includes a fee, exclude it from the fee input. The calculation holds the active tariff constant for one day. Break-even yield equals daily energy cost divided by the retained value per PRL. Inputs are local to the page. No PRL miner, live quote, wallet or pool integration is enabled. This scenario cannot participate in scheduling, accounting or historical replay.

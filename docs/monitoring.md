@@ -34,7 +34,7 @@ Visit [the local end of the tunnel](http://127.0.0.1:18787/). The server listens
 | Display | Meaning |
 | --- | --- |
 | Protected | NVML reports a compute or graphics process, or an active engine. A process can hold memory at 0% GPU utilization. |
-| Cooling | Temperature reached 75 °C. The warning clears after the sensor reports 65 °C or less. This is a display rule, with no fan or power control. |
+| Cooling | Temperature reached 72 °C. The warning clears after the sensor reports 65 °C or less. This is a display rule, with no fan or power control. |
 | Unknown | Required readings are missing or inconsistent. Unavailable metrics display as a dash. |
 | Quiet | No processes or engine activity were reported in this sample. This observation cannot authorize a job. |
 | Disconnected | The sample expired or the device inventory or connection is unavailable. The viewer retries automatically. |

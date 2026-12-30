@@ -316,3 +316,17 @@ nav .navlink {
   background: var(--green);
   color: white;
 }
+#pearl label {
+  flex: 1 1 145px;
+  min-width: 0;
+  font-size: 14px;
+}
+#prlResult {
+  color: var(--green);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+#devices .job {
+  margin-top: 5px;
+  font-size: 12px;
+}

@@ -248,6 +248,10 @@ fn owned(mut pid: u32, parent: u32) -> Result<bool> {
     Ok(false)
 }
 
+fn rapid_rise(previous: u32, current: u32) -> bool {
+    current >= 67 && current.saturating_sub(previous) >= 3
+}
+
 fn monitor(
     supervisor: u32,
     state: &State,
@@ -257,6 +261,7 @@ fn monitor(
 ) -> Result<Vec<(u32, u32)>> {
     let start = Instant::now();
     let mut power = Vec::new();
+    let mut previous_temp = base.temp;
     let mut seen = None;
     while start.elapsed() < Duration::from_secs(opts.seconds) {
         state.check_enabled()?;
@@ -268,6 +273,11 @@ fn monitor(
             now.temp < 72 && now.free > 2048 * MIB,
             "temperature or memory guard reached"
         );
+        ensure!(
+            !rapid_rise(previous_temp, now.temp),
+            "temperature rising quickly near the thermal limit"
+        );
+        previous_temp = now.temp;
         let mut other = now.compute.difference(&base.compute);
         if let Some(&pid) = other.next() {
             ensure!(
@@ -432,6 +442,15 @@ fn speeds(text: &str, algorithm: Algorithm) -> Result<Vec<u64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rapid_heating_stops_before_cutoff() {
+        assert!(rapid_rise(64, 67));
+        assert!(rapid_rise(67, 71));
+        assert!(!rapid_rise(50, 66));
+        assert!(!rapid_rise(67, 69));
+        assert!(!rapid_rise(71, 68));
+    }
 
     #[test]
     fn deadline_reaps_its_child_if_observation_stalls() -> Result<()> {

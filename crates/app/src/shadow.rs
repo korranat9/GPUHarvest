@@ -48,8 +48,43 @@ struct Card {
     index: u32,
     health: Health,
     processes: Option<usize>,
+    temperature_c: Option<u32>,
+    power_mw: Option<u32>,
+    #[serde(default)]
+    history: Vec<Reading>,
 }
-
+#[derive(Deserialize)]
+struct Reading {
+    at_ms: u64,
+    temperature_c: Option<u32>,
+}
+impl Card {
+    fn thermal(&self, at: u64, cooling: &mut BTreeMap<u32, u64>) -> Health {
+        let peak = if self.temperature_c.is_some_and(|t| t >= 72) {
+            Some(at)
+        } else {
+            self.history
+                .iter()
+                .filter(|r| r.at_ms <= at && r.temperature_c.is_some_and(|t| t >= 72))
+                .map(|r| r.at_ms)
+                .max()
+        };
+        if let Some(t) = peak.filter(|t| at - t < 30_000) {
+            let last = cooling.entry(self.index).or_default();
+            *last = (*last).max(t);
+        }
+        let Some(temp) = self.temperature_c else {
+            return Health::Unknown;
+        };
+        if let Some(last) = cooling.get(&self.index) {
+            if at.saturating_sub(*last) < 30_000 || temp > 65 {
+                return Health::Hot;
+            }
+            cooling.remove(&self.index);
+        }
+        self.health
+    }
+}
 struct Frame {
     sample: Sample,
     quote: Quote,
@@ -80,6 +115,9 @@ fn observe(agent: &ureq::Agent, port: u16, quote: Quote) -> Result<Frame> {
 
 #[derive(Serialize)]
 struct Row {
+    temperature_c: Option<u32>,
+    power_mw: Option<u32>,
+    efficiency: BTreeMap<String, f64>,
     #[serde(skip)]
     profiles: Vec<Profile>,
     restriction: Option<&'static str>,
@@ -107,13 +145,14 @@ struct Change {
 #[derive(Default)]
 struct Planner {
     settings: Settings,
+    cooling: BTreeMap<u32, u64>,
     running: BTreeMap<u32, (String, u64)>,
     last: Option<(u64, u64)>,
     changes: VecDeque<Change>,
 }
 
 impl Planner {
-    fn plan(&self, frame: Frame, options: Options, ms: u64) -> Result<View> {
+    fn plan(&mut self, frame: Frame, options: Options, ms: u64) -> Result<View> {
         let Frame {
             sample,
             quote,
@@ -139,13 +178,17 @@ impl Planner {
         expires = expires.min(quote.expires_s.saturating_mul(1000));
         let mut inventory = BTreeMap::new();
         for card in sample.devices {
-            let health = match (card.health, card.processes) {
+            let temp = card.temperature_c;
+            let state = card.thermal(sample.sampled_at_ms, &mut self.cooling);
+            let health = match (state, card.processes) {
                 (Health::Ready, None) => Health::Unknown,
                 (Health::Ready, Some(1..)) => Health::External,
                 (h, _) => h,
             };
             ensure!(
-                inventory.insert(card.index, health).is_none(),
+                inventory
+                    .insert(card.index, (health, temp, card.power_mw))
+                    .is_none(),
                 "Ambiguous inventory"
             );
         }
@@ -154,6 +197,7 @@ impl Planner {
             "Missing inventory or reports"
         );
         let mut profiles = BTreeMap::<u32, Vec<Profile>>::new();
+        let mut efficiency = BTreeMap::<u32, BTreeMap<String, f64>>::new();
         let mut seen = BTreeSet::new();
         let Options {
             tariff_milli_thb_kwh,
@@ -182,6 +226,12 @@ impl Planner {
                     .saturating_add(86400)
                     .saturating_mul(1000),
             );
+            for row in &input.benchmark.devices {
+                efficiency.entry(row.device).or_default().insert(
+                    format!("{algorithm:?}"),
+                    row.mean_hs as f64 / f64::from(row.mean_w) / 1e6,
+                );
+            }
             for p in projections {
                 ensure!(
                     inventory.contains_key(&p.device) && seen.insert((p.device, algorithm)),
@@ -191,7 +241,7 @@ impl Planner {
             }
         }
         let mut rows = Vec::new();
-        for (id, health) in inventory {
+        for (id, (health, temperature_c, power_mw)) in inventory {
             let all = profiles.remove(&id).unwrap_or_default();
             let mut choices = all.clone();
             let restriction = if health == Health::Ready {
@@ -226,6 +276,9 @@ impl Planner {
             .evaluate()
             .map_err(anyhow::Error::msg)?;
             rows.push(Row {
+                temperature_c,
+                power_mw,
+                efficiency: efficiency.remove(&id).unwrap_or_default(),
                 profiles: all,
                 restriction,
                 index: id,
@@ -622,6 +675,9 @@ mod tests {
             sequence: now,
             devices: (0..2)
                 .map(|index| Card {
+                    temperature_c: Some(50),
+                    power_mw: Some(5000),
+                    history: vec![],
                     index,
                     health: Health::Ready,
                     processes: Some(0),
@@ -886,5 +942,29 @@ mod tests {
         p.tick(Ok(f), OPTIONS, start).unwrap();
         assert!(p.running.contains_key(&0));
         assert!(!p.running.contains_key(&1));
+    }
+
+    #[test]
+    fn thermal_spike_pauses_one_card_and_missing_temperature_blocks_work() {
+        let mut p = Planner::default();
+        for i in 0..=33 {
+            let at = T + i * 1000;
+            let mut f = frame(at);
+            let card = &mut f.sample.devices[0];
+            card.temperature_c = match i {
+                0 => Some(73),
+                30 => Some(66),
+                32 => None,
+                _ => Some(55),
+            };
+            card.history.push(Reading {
+                at_ms: T,
+                temperature_c: Some(73),
+            });
+            let v = p.tick(Ok(f), OPTIONS, at).unwrap();
+            assert_eq!(p.running.contains_key(&0), i == 31 || i == 33);
+            assert!(p.running.contains_key(&1));
+            assert_eq!(v.rows[0].efficiency["Autolykos"], 10.0);
+        }
     }
 }

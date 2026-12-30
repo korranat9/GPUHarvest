@@ -33,6 +33,54 @@
       <div id="alerts" role="alert" hidden></div>
       <section id="devices" aria-label="Simulated assignments"></section>
       <section class="player">
+        <small>Manual scenario · No live PRL feed</small>
+        <h2>Pearl break-even calculator</h2>
+        <p>
+          Enter a per-GPU daily yield before fees, the PRL price and board
+          watts. This estimate uses the current electricity rate held constant
+          for 24 hours. It cannot schedule a miner.
+        </p>
+        <form id="pearl" class="fields">
+          <label
+            >PRL per day<input
+              required
+              min="0"
+              max="100000000"
+              step="any"
+              type="number"
+              id="yieldPrl"
+          /></label>
+          <label
+            >THB per PRL<input
+              required
+              min="0.00000001"
+              max="100000000"
+              step="any"
+              type="number"
+              id="pricePrl"
+          /></label>
+          <label
+            >Board watts<input
+              required
+              min="1"
+              max="3000"
+              step="any"
+              type="number"
+              id="powerPrl"
+          /></label>
+          <label
+            >Total fees (%)<input
+              required
+              min="0"
+              max="100"
+              step="any"
+              type="number"
+              id="feePrl"
+          /></label>
+        </form>
+        <div id="prlResult" role="status"></div>
+      </section>
+      <section class="player">
         <small>All time · Simulation only</small>
         <h2>Accumulated estimates</h2>
         <p id="checkpoint"></p>

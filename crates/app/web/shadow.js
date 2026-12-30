@@ -17,7 +17,14 @@ function line(tag, text, css = "") {
   n.className = css;
   return n;
 }
-function card({ restriction, health, decision: d }) {
+function card({
+  temperature_c,
+  power_mw,
+  efficiency,
+  restriction,
+  health,
+  decision: d,
+}) {
   const el = document.createElement("article");
   const reason =
     labels[health] ||
@@ -27,6 +34,15 @@ function card({ restriction, health, decision: d }) {
     line("small", "GPU " + d.device + " · " + health),
     line("h2", d.selected || (health === "ready" ? "Idle" : "Protected")),
     line("div", reason, "job"),
+    line(
+      "div",
+      (temperature_c ?? "—") +
+        " °C · " +
+        (power_mw == null ? "—" : (power_mw / 1000).toFixed(1)) +
+        " W live",
+      "job",
+    ),
+    line("div", "Hold at 72 °C · Resume at ≤65 °C after 30 s", "job"),
     line("div", "Estimated net · THB / day", "memory"),
   );
   for (const e of d.estimates) {
@@ -36,10 +52,20 @@ function card({ restriction, health, decision: d }) {
       line("strong", (e.net_milli_thb / 1000).toFixed(3)),
     );
     el.append(row);
+    if (efficiency[e.name] != null)
+      el.append(
+        line(
+          "div",
+          efficiency[e.name].toFixed(3) + " MH/s per W · benchmark",
+          "job",
+        ),
+      );
   }
   return el;
 }
 function hold(reason) {
+  tariffNow = null;
+  pearl();
   warn(reason);
   $("summary").textContent = reason + " · All simulated assignments suspended";
   $("devices").replaceChildren();
@@ -158,6 +184,37 @@ $("latest").onclick = () => {
   $("page-status").textContent = "";
   $("changes").replaceChildren();
 };
+let tariffNow = null;
+function pearl() {
+  const box = $("prlResult");
+  if (tariffNow == null) {
+    box.textContent = "Waiting for the active tariff.";
+    return;
+  }
+  const fields = ["yieldPrl", "pricePrl", "powerPrl", "feePrl"].map($);
+  if (!fields.every((f) => f.validity.valid)) {
+    box.textContent =
+      "Enter all four values to compare at " +
+      tariffNow.toFixed(3) +
+      " THB/kWh.";
+    return;
+  }
+  const [yieldDaily, price, watts, fee] = fields.map((f) => f.valueAsNumber);
+  const cost = ((watts * 24) / 1000) * tariffNow;
+  const rate = price * (1 - fee / 100);
+  const net = yieldDaily * rate - cost;
+  const text =
+    net.toFixed(5) +
+    " THB net/day · " +
+    cost.toFixed(5) +
+    " THB electricity · " +
+    (rate > 0
+      ? (cost / rate).toFixed(6) + " PRL/day to break even"
+      : "No retained revenue");
+  if (box.textContent !== text) box.textContent = text;
+}
+$("pearl").oninput = pearl;
+$("pearl").onsubmit = (e) => e.preventDefault();
 let expiry;
 async function poll() {
   try {
@@ -198,6 +255,8 @@ async function poll() {
       " at " +
       time(v.sampled_at_ms);
     $("devices").replaceChildren(...v.rows.map(card));
+    tariffNow = tariff / 1000;
+    pearl();
     $("inputs").textContent =
       (peak ? "Peak · " : "Base · ") +
       (tariff / 1000).toFixed(3) +
