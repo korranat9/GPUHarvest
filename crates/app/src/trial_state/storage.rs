@@ -29,6 +29,14 @@ pub struct State {
 }
 
 impl State {
+    #[cfg(all(test, feature = "miner-bench"))]
+    pub(crate) fn isolated(dir: &tempfile::TempDir) -> Result<Self> {
+        Ok(Self {
+            path: dir.path().join("cuda"),
+            uid: dir.path().metadata()?.uid(),
+        })
+    }
+
     pub fn local() -> Result<Self> {
         let status = fs::read_to_string("/proc/self/status")?;
         let uid = status

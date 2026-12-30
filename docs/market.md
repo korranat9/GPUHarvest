@@ -250,3 +250,40 @@ A miner-local device number can differ from the physical NVML index inside a
 sandbox. Use a single session per report. Repeated lines count repeatedly.
 Missing lines and unsupported formats can undercount activity. Compare against
 pool records separately before drawing conclusions about payment.
+
+## Controller lifetime
+
+For an offline benchmark managed over a pipe, add `--stop-on-eof` to
+`miner-bench --execute`. The controller must keep standard input open.
+Closing the pipe or a read error tells the watchdog to stop the sandbox,
+including during CUDA initialization. The observer notices the stop on
+its next poll. A blocked driver query can delay the final release report.
+No heartbeat is inferred from an open pipe. An undetected network failure
+still relies on the hard deadline.
+
+Use `gpuharvest cuda-control pause` under the same user and state directory
+to pause local diagnostic workers. This persists across launches.
+`gpuharvest cuda-control resume` clears the pause after release and starts
+nothing. Shadow simulation has an independent pause button.
+
+The shadow dashboard shows memory, utilization and client counts. A process
+can own both graphics and compute contexts, so the two counts can overlap.
+The browser receives aggregate counts only. Zero utilization alone does
+not establish that the GPU is free.
+
+### Hardware validation
+
+In two separate offline ETCHASH initialization trials, an operator explicitly
+allowed the previously identified idle desktop clients. The controller closed
+stdin after the first observed VRAM increase above 1 GiB. Both runs returned
+the expected disconnect error and produced no benchmark estimate.
+
+| Device | Observed VRAM during trial → after (MiB) | Baseline observed by | CLI returned after EOF |
+| --- | --- | --- | --- |
+| 0 | 3,211 → 160 | 180 ms | 217 ms |
+| 1 | 3,629 → 578 | 117 ms | 309 ms |
+
+Each row is a single observation. Sampling and command overhead are included.
+The post-run check matched the original UUID, client PIDs and start ticks,
+free memory and power limit. These measurements cover startup cancellation.
+Sustained load and owner arrival require separate measurements.

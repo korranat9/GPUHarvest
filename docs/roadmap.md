@@ -27,7 +27,8 @@ This is a development preview. Each stage needs its own tests and review before 
 - [x] Build a single-device preflight report covering UUID, client identities, thermal headroom, free memory and telemetry age. Reject unknown clients by default.
 - [x] Exercise the offline watchdog with sleep workers, simulated client arrival, stale readings and cancellation. Check sandbox parent loss on Linux.
 - [x] Summarize accepted and rejected share messages from private logs without storing raw text.
-- [ ] Test end-to-end disconnect, restart and operator pause with a supervised worker. Never resume live work automatically after restart.
+- [x] Verify offline controller disconnect during CUDA initialization on two physical GPUs. Test persistent pause and restart refusal with an isolated worker.
+- [ ] Exercise owner arrival during sustained load and operator pause on hardware. Verify reboot recovery without launching live work.
 - [ ] Verify explicit opt-in, emergency stop and owner reclaim on hardware. Compare client identities, memory and power limits before and after each run.
 - [ ] Reconcile accepted and rejected shares with pool records and measured energy before reporting realized income. Keep estimates separate.
 

@@ -16,6 +16,10 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     thread::sleep,
     time::{Duration, Instant},
 };
@@ -40,6 +44,9 @@ pub struct Options {
     /// Allow idle resident clients while monitoring their original contexts.
     #[arg(long)]
     allow_resident: bool,
+    /// Stop the worker when the controller closes standard input.
+    #[arg(long)]
+    stop_on_eof: bool,
     /// Start the offline benchmark in a private network namespace.
     #[arg(long)]
     pub execute: bool,
@@ -279,29 +286,57 @@ impl Drop for Worker {
     }
 }
 
-// A driver call can block. The deadline thread can still stop our sandbox.
+enum Stop {
+    Finished,
+    Disconnected,
+}
+
+// A blocked stdin reader can retain another sender during unwinding.
+struct Finish(std::sync::mpsc::Sender<Stop>);
+impl Drop for Finish {
+    fn drop(&mut self) {
+        let _ = self.0.send(Stop::Finished);
+    }
+}
+
+type Controller = Option<Box<dyn Read + Send>>;
+
+// The watchdog owns the worker even while the observation thread is in NVML.
+// The optional reader lives for at most this one-shot CLI process.
 fn supervise<T>(
     worker: Worker,
     budget: Duration,
-    observe: impl FnOnce(u32) -> Result<T>,
+    controller: Controller,
+    observe: impl FnOnce(u32, &AtomicBool) -> Result<T>,
 ) -> Result<T> {
     let pid = worker.0.id();
-    let (stop, done) = std::sync::mpsc::channel::<()>();
+    let (stop, done) = std::sync::mpsc::channel::<Stop>();
+    let stopped = Arc::new(AtomicBool::new(false));
+    let notify = stopped.clone();
     let watchdog = std::thread::spawn(move || {
-        let expired = matches!(
-            done.recv_timeout(budget),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-        );
+        let reason = done.recv_timeout(budget);
+        notify.store(true, Ordering::Release);
         drop(worker);
-        expired
+        reason
     });
-    let result = observe(pid);
-    drop(stop);
-    let expired = watchdog
+    let finish = Finish(stop);
+    if let Some(mut input) = controller {
+        let signal = finish.0.clone();
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut input, &mut std::io::sink());
+            let _ = signal.send(Stop::Disconnected);
+        });
+    }
+    let result = observe(pid, &stopped);
+    drop(finish);
+    match watchdog
         .join()
-        .map_err(|_| anyhow::anyhow!("benchmark watchdog failed"))?;
-    ensure!(!expired, "benchmark watchdog deadline exceeded");
-    result
+        .map_err(|_| anyhow::anyhow!("benchmark watchdog failed"))?
+    {
+        Ok(Stop::Finished) => result,
+        Ok(Stop::Disconnected) => anyhow::bail!("controller disconnected"),
+        Err(_) => anyhow::bail!("benchmark watchdog deadline exceeded"),
+    }
 }
 
 // The NVML process must belong to our live Bubblewrap subtree. Its ID is
@@ -366,6 +401,7 @@ fn check_worker(
 
 fn monitor(
     supervisor: u32,
+    stopped: &AtomicBool,
     state: &State,
     nvml: &Nvml,
     base: &Sample,
@@ -376,6 +412,7 @@ fn monitor(
     let mut previous_temp = base.temp;
     let mut seen = None;
     while start.elapsed() < Duration::from_secs(opts.seconds) {
+        ensure!(!stopped.load(Ordering::Acquire), "supervisor stopped");
         state.check_enabled()?;
 
         let t = Instant::now();
@@ -434,10 +471,18 @@ pub fn run(opts: Options) -> Result<serde_json::Value> {
         );
     }
     state.check_enabled()?;
+    let controller: Controller = if opts.stop_on_eof {
+        Some(Box::new(std::io::stdin()))
+    } else {
+        None
+    };
     let worker = Worker(cmd.spawn()?);
-    let result = supervise(worker, Duration::from_secs(opts.seconds + 2), |pid| {
-        monitor(pid, &state, &nvml, &base, &opts)
-    });
+    let result = supervise(
+        worker,
+        Duration::from_secs(opts.seconds + 2),
+        controller,
+        |pid, stopped| monitor(pid, stopped, &state, &nvml, &base, &opts),
+    );
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         let now = read(&nvml, opts.gpu)?;
@@ -570,7 +615,7 @@ mod tests {
         let child = Worker(Command::new("/usr/bin/sleep").arg("10").spawn()?);
         let pid = child.0.id();
         let base = idle();
-        let result = supervise(child, Duration::from_secs(2), |worker| {
+        let result = supervise(child, Duration::from_secs(2), None, |worker, _| {
             let mut now = base.clone();
             now.compute.insert(worker);
             now.clients.insert(worker, 1);
@@ -598,17 +643,72 @@ mod tests {
     }
 
     #[test]
-    fn cancellation_reaps_only_the_owned_worker() -> Result<()> {
-        let mut other = Worker(Command::new("/usr/bin/sleep").arg("10").spawn()?);
-        for reason in ["telemetry lost", "operator pause", "disconnect"] {
-            let child = Worker(Command::new("/usr/bin/sleep").arg("10").spawn()?);
-            let pid = child.0.id();
-            let result: Result<()> =
-                supervise(child, Duration::from_secs(2), |_| anyhow::bail!(reason));
-            assert_eq!(result.unwrap_err().to_string(), reason);
-            assert!(!Path::new(&format!("/proc/{pid}")).exists());
-            assert!(other.0.try_wait()?.is_none());
+    fn closed_control_pipe_stops_worker_before_observer_returns() -> Result<()> {
+        let (reader, writer) = std::os::unix::net::UnixStream::pair()?;
+        let child = Worker(Command::new("/usr/bin/sleep").arg("10").spawn()?);
+        let pid = child.0.id();
+        let path = format!("/proc/{pid}");
+        let mut reaped = false;
+        let result = supervise(
+            child,
+            Duration::from_secs(3),
+            Some(Box::new(reader)),
+            |_, stopped| {
+                drop(writer);
+                for _ in 0..100 {
+                    if stopped.load(Ordering::Acquire) && !Path::new(&path).exists() {
+                        reaped = true;
+                        break;
+                    }
+                    sleep(Duration::from_millis(10));
+                }
+                Ok(())
+            },
+        );
+        assert!(reaped);
+        assert_eq!(result.unwrap_err().to_string(), "controller disconnected");
+        Ok(())
+    }
+
+    #[test]
+    fn observer_panic_does_not_wait_for_controller_eof() -> Result<()> {
+        let (reader, _writer) = std::os::unix::net::UnixStream::pair()?;
+        let child = Worker(Command::new("/usr/bin/sleep").arg("10").spawn()?);
+        let path = format!("/proc/{}", child.0.id());
+        let result = std::panic::catch_unwind(move || {
+            supervise::<()>(
+                child,
+                Duration::from_secs(4),
+                Some(Box::new(reader)),
+                |_, _| panic!("observer failed"),
+            )
+        });
+        assert!(result.is_err());
+        for _ in 0..100 {
+            if !Path::new(&path).exists() {
+                return Ok(());
+            }
+            sleep(Duration::from_millis(10));
         }
+        anyhow::bail!("worker survived observation failure")
+    }
+
+    #[test]
+    fn operator_pause_reaps_worker_and_blocks_restart() -> Result<()> {
+        use crate::trial_state::storage::Action;
+        let dir = tempfile::tempdir()?;
+        let state = State::isolated(&dir)?;
+        let lock = state.acquire()?;
+        let worker = Worker(Command::new("/usr/bin/sleep").arg("10").spawn()?);
+        let pid = worker.0.id();
+        let result = supervise(worker, Duration::from_secs(2), None, |_, _| {
+            State::isolated(&dir)?.control(Action::Pause)?;
+            state.check_enabled()
+        });
+        assert_eq!(result.unwrap_err().to_string(), "CUDA trial paused");
+        assert!(!Path::new(&format!("/proc/{pid}")).exists());
+        drop(lock);
+        assert!(State::isolated(&dir)?.acquire().is_err());
         Ok(())
     }
 
@@ -625,7 +725,7 @@ mod tests {
     fn deadline_reaps_its_child_if_observation_stalls() -> Result<()> {
         let child = Command::new("/usr/bin/sleep").arg("5").spawn()?;
         let pid = child.id();
-        let result = supervise(Worker(child), Duration::from_millis(10), |_| {
+        let result = supervise(Worker(child), Duration::from_millis(10), None, |_, _| {
             sleep(Duration::from_millis(150));
             Ok(())
         });

@@ -17,7 +17,38 @@ function line(tag, text, css = "") {
   n.className = css;
   return n;
 }
+function activityLines(a) {
+  const count = a.processes;
+  const clients =
+    count == null
+      ? "Client count unavailable"
+      : count + (count === 1 ? " client" : " clients");
+  const memory =
+    a.memory_used_mib != null && a.memory_total_mib > 0
+      ? a.memory_used_mib.toLocaleString("en-US") +
+        " / " +
+        a.memory_total_mib.toLocaleString("en-US") +
+        " MiB"
+      : "VRAM unavailable";
+  const contexts = line(
+    "div",
+    clients +
+      " · " +
+      (a.compute_processes ?? "—") +
+      " compute · " +
+      (a.graphics_processes ?? "—") +
+      " graphics",
+    "job",
+  );
+  contexts.title =
+    "A client can use both compute and graphics. Idle clients still reserve the GPU.";
+  return [
+    line("div", (a.gpu_percent ?? "—") + "% GPU · " + memory, "job"),
+    contexts,
+  ];
+}
 function card({
+  activity = {},
   temperature_c,
   power_mw,
   efficiency,
@@ -42,6 +73,7 @@ function card({
         " W live",
       "job",
     ),
+    ...activityLines(activity),
     line("div", "Hold at 72 °C · Resume at ≤65 °C after 30 s", "job"),
     line("div", "Estimated net · THB / day", "memory"),
   );

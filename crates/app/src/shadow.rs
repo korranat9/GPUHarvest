@@ -47,12 +47,23 @@ struct Sample {
 struct Card {
     index: u32,
     health: Health,
-    processes: Option<usize>,
+    #[serde(flatten)]
+    activity: Activity,
     temperature_c: Option<u32>,
     power_mw: Option<u32>,
     #[serde(default)]
     history: Vec<Reading>,
 }
+#[derive(Default, Deserialize, Serialize)]
+struct Activity {
+    processes: Option<usize>,
+    compute_processes: Option<usize>,
+    graphics_processes: Option<usize>,
+    gpu_percent: Option<u32>,
+    memory_used_mib: Option<u64>,
+    memory_total_mib: Option<u64>,
+}
+
 #[derive(Deserialize)]
 struct Reading {
     at_ms: u64,
@@ -115,6 +126,7 @@ fn observe(agent: &ureq::Agent, port: u16, quote: Quote) -> Result<Frame> {
 
 #[derive(Serialize)]
 struct Row {
+    activity: Activity,
     temperature_c: Option<u32>,
     power_mw: Option<u32>,
     efficiency: BTreeMap<String, f64>,
@@ -181,14 +193,14 @@ impl Planner {
         for card in sample.devices {
             let temp = card.temperature_c;
             let state = card.thermal(sample.sampled_at_ms, &mut self.cooling);
-            let health = match (state, card.processes) {
+            let health = match (state, card.activity.processes) {
                 (Health::Ready, None) => Health::Unknown,
                 (Health::Ready, Some(1..)) => Health::External,
                 (h, _) => h,
             };
             ensure!(
                 inventory
-                    .insert(card.index, (health, temp, card.power_mw))
+                    .insert(card.index, (health, temp, card.power_mw, card.activity))
                     .is_none(),
                 "Ambiguous inventory"
             );
@@ -242,7 +254,7 @@ impl Planner {
             }
         }
         let mut rows = Vec::new();
-        for (id, (health, temperature_c, power_mw)) in inventory {
+        for (id, (health, temperature_c, power_mw, activity)) in inventory {
             let all = profiles.remove(&id).unwrap_or_default();
             let mut choices = all.clone();
             let restriction = if self.paused && health == Health::Ready {
@@ -279,6 +291,7 @@ impl Planner {
             .evaluate()
             .map_err(anyhow::Error::msg)?;
             rows.push(Row {
+                activity,
                 temperature_c,
                 power_mw,
                 efficiency: efficiency.remove(&id).unwrap_or_default(),
@@ -755,7 +768,10 @@ mod tests {
                     history: vec![],
                     index,
                     health: Health::Ready,
-                    processes: Some(0),
+                    activity: Activity {
+                        processes: Some(0),
+                        ..Default::default()
+                    },
                 })
                 .collect(),
         };
@@ -846,7 +862,7 @@ mod tests {
             );
         }
         let mut f = frame(T + 601000);
-        f.sample.devices[0].processes = Some(1);
+        f.sample.devices[0].activity.processes = Some(1);
         f.quote.femto_btc_per_gh_day.insert(Etchash, 0);
         p.tick(Ok(f), OPTIONS, T + 601000).unwrap();
         assert!(!p.running.contains_key(&0));
