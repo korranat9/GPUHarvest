@@ -34,11 +34,11 @@
       <section id="devices" aria-label="Simulated assignments"></section>
       <section class="player">
         <small>Manual scenario · No live PRL feed</small>
-        <h2>Pearl break-even calculator</h2>
+        <h2>Pearl profitability</h2>
         <p>
           Enter a per-GPU daily yield before fees, the PRL price and board
-          watts. This estimate uses the current electricity rate held constant
-          for 24 hours. It cannot schedule a miner.
+          watts. The break-even estimate holds the current tariff constant.
+          Compare below to apply your weekly hours and time-of-use rates.
         </p>
         <form id="pearl" class="fields">
           <label
@@ -79,6 +79,20 @@
           /></label>
         </form>
         <div id="prlResult" role="status"></div>
+        <div class="fields" id="prlControls">
+          <select aria-label="GPU for Pearl comparison" id="prlGpu"></select>
+          <label
+            ><input type="checkbox" id="prlFree" />Assume existing work
+            finishes</label
+          >
+          <button type="button" id="prlRun">Compare next 24 hours</button>
+        </div>
+        <p id="prlStatus" role="status"></p>
+        <div id="prlTable"></div>
+        <p>
+          Preview only. No PRL miner or live PRL feed. No changes to assignments
+          or the ledger.
+        </p>
       </section>
       <section class="player">
         <small>All time · Simulation only</small>

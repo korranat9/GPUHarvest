@@ -330,3 +330,55 @@ nav .navlink {
   margin-top: 5px;
   font-size: 12px;
 }
+#prlControls {
+  margin-top: 16px;
+}
+#prlControls label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: auto;
+  font-size: 14px;
+  margin: 0;
+}
+#prlFree {
+  width: auto;
+  margin: 0;
+  accent-color: var(--green);
+}
+#prlGpu {
+  font: inherit;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: white;
+}
+#prlRun {
+  background: var(--green);
+  color: white;
+}
+#prlTable {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+}
+.prlCard {
+  padding: 14px;
+  background: #f4f8f5;
+  border-radius: 10px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.prlCard:last-child {
+  background: #e2f4eb;
+}
+.prlCard strong {
+  display: block;
+  font-size: 19px;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.prlCard p {
+  font-size: 13px;
+  margin: 10px 0 0;
+}

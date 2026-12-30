@@ -475,7 +475,33 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
     struct Tariff {
         tariff_milli_thb_kwh: u32,
     }
+    let manual = latest.clone();
+    let policy = prices.clone();
     let app = Router::new()
+        .route(
+            "/api/v1/shadow/pearl",
+            axum::routing::post(
+                move |headers: HeaderMap, Json(input): Json<forecast::Pearl>| async move {
+                    if !api::local(&headers, "shadow") {
+                        return Err(StatusCode::FORBIDDEN);
+                    }
+                    let unavailable = StatusCode::SERVICE_UNAVAILABLE;
+                    manual.has_changed().map_err(|_| unavailable)?;
+                    let now = clock();
+                    let snap = manual
+                        .borrow()
+                        .clone()
+                        .filter(|v| v.deadline > now)
+                        .ok_or(unavailable)?;
+                    let settings = policy.borrow().clone();
+                    tokio::task::spawn_blocking(move || {
+                        forecast::pearl(snap, settings, input, now.div_ceil(60000) * 60000)
+                    })
+                    .await
+                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+                },
+            ),
+        )
         .route(
             "/api/v1/shadow/reference-devices",
             get(move |headers: HeaderMap| async move {

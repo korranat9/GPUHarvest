@@ -193,4 +193,14 @@ The optional offline diagnostic also aborts when the current reading reaches at 
 
 ## Pearl scenario
 
-The browser-only PRL calculator uses manual inputs. Enter daily PRL before fees, THB per PRL, board power and total fee percentage. If yield already includes a fee, exclude it from the fee input. The calculation holds the active tariff constant for one day. Break-even yield equals daily energy cost divided by the retained value per PRL. Inputs are local to the page. No PRL miner, live quote, wallet or pool integration is enabled. This scenario cannot participate in scheduling, accounting or historical replay.
+The browser-only PRL calculator uses manual inputs. Enter daily PRL before fees, THB per PRL, board power and total fee percentage. If yield already includes a fee, exclude it from the fee input. The calculation holds the active tariff constant for one day. Break-even yield equals daily energy cost divided by the retained value per PRL. The flat-rate calculation runs in the browser.
+
+Select one GPU and choose **Compare next 24 hours**. The local shadow worker simulates three alternatives using the same saved weekly settings, TOU rates and device limits.
+
+- **Benchmark jobs** chooses among measured algorithms using a fixed market snapshot.
+- **PRL only** applies the manually entered revenue, fees and power. The comparison rounds daily gross down to milli-THB, power up to whole watts and fees to the nearest basis point.
+- **Automatic mix** adds the manual profile to the measured candidates. The simulator applies normal dwell and switching rules and leaves unprofitable minutes idle.
+
+The comparison starts at the next whole minute. **Assume existing work finishes** makes external cards available for the preview only. Thermal holds still apply. The manual scenario has no PRL miner or live price feed. It never writes assignments, settings or ledger totals. Changing the inputs clears the result.
+
+Local clients can send a JSON object with `device`, `gross_milli_thb_day`, `watts`, `fee_bps` and `assume_free` to `POST /api/v1/shadow/pearl` with the usual shadow header. The response includes projected costs, hourly net amounts and minutes per profile.

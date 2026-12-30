@@ -13,7 +13,7 @@ pub(super) struct Request {
 
 #[derive(Clone)]
 pub(super) struct Snapshot {
-    deadline: u64,
+    pub(super) deadline: u64,
     quote_s: u64,
     cards: Vec<(u32, Health, Vec<Profile>)>,
 }
@@ -114,6 +114,7 @@ fn project(snapshot: &Snapshot, settings: &Settings, start: u64, free: bool) -> 
     let mut windows = Vec::new();
     let mut peaks = Vec::new();
     let mut best = 0;
+    let mut allocation = BTreeMap::<String, u32>::new();
     for minute in 0..1440u32 {
         let at = start + u64::from(minute) * 60_000;
 
@@ -131,6 +132,9 @@ fn project(snapshot: &Snapshot, settings: &Settings, start: u64, free: bool) -> 
             &mut running,
             &mut total,
         )?;
+        for (name, _) in running.values() {
+            *allocation.entry(name.clone()).or_default() += 1;
+        }
         let margin = total.net() - before;
         if minute % 60 == 0 {
             hours.push(0i64);
@@ -147,6 +151,7 @@ fn project(snapshot: &Snapshot, settings: &Settings, start: u64, free: bool) -> 
     let hours: Vec<_> = hours.into_iter().map(|n| n as f64 / 1_440_000.0).collect();
     Ok(json!({
         "total":total.report(),
+        "minutes_by_profile":allocation,
         "hours":hours,
         "best":windows,
         "peaks":peaks,
@@ -197,6 +202,63 @@ pub(super) async fn compare(
     })
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Pearl {
+    device: u32,
+    gross_milli_thb_day: u32,
+    watts: u16,
+    fee_bps: u16,
+    assume_free: bool,
+}
+
+pub(super) fn pearl(
+    snapshot: Snapshot,
+    settings: Settings,
+    request: Pearl,
+    start: u64,
+) -> Result<Json<Value>, StatusCode> {
+    let invalid = StatusCode::UNPROCESSABLE_ENTITY;
+    if request.fee_bps > 10000 || !(1..=3000).contains(&request.watts) {
+        return Err(invalid);
+    }
+    let mut card = snapshot
+        .cards
+        .into_iter()
+        .find(|c| c.0 == request.device)
+        .ok_or(invalid)?;
+    let health = card.1;
+    let measured = std::mem::take(&mut card.2);
+    if measured.is_empty() {
+        return Err(invalid);
+    }
+    let mut single = Snapshot {
+        cards: vec![card],
+        ..snapshot
+    };
+    let mut run = |profiles: Vec<Profile>| {
+        single.cards[0].2 = profiles;
+        project(&single, &settings, start, request.assume_free)
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    };
+    let manual = Profile {
+        name: "PRL".into(),
+        gross_milli_thb_day: request.gross_milli_thb_day,
+        fee_bps: request.fee_bps,
+        incremental_w: request.watts,
+        switch_milli_thb: 0,
+    };
+    let baseline = run(measured.clone())?;
+    let only = run(vec![manual.clone()])?;
+    let mut combined = measured;
+    combined.push(manual);
+    let mixed = run(combined)?;
+    Ok(Json(json!({
+        "start":start,"quote_s":single.quote_s,"health":health,"assume_free":request.assume_free,
+        "measured":baseline,"pearl":only,"combined":mixed
+    })))
 }
 
 #[cfg(test)]
@@ -252,5 +314,32 @@ mod tests {
             1440
         );
         Ok(())
+    }
+
+    #[test]
+    fn manual_scenario_is_isolated_and_honors_protection_and_tou() {
+        let request = |device, assume_free| Pearl {
+            device,
+            assume_free,
+            gross_milli_thb_day: 30000,
+            watts: 150,
+            fee_bps: 0,
+        };
+        let mut raw = serde_json::to_value(Settings::default()).unwrap();
+        raw["peak_price"] = json!(8000);
+        raw["peak"] = json!({"enabled":true,"start":420,"end":480,"days":[true,true,true,true,true,true,true]});
+        let settings: Settings = serde_json::from_value(raw).unwrap();
+        for (id, free) in [(0, false), (1, true)] {
+            let res = pearl(snapshot(), settings.clone(), request(id, free), 0).unwrap();
+            assert_eq!(res.0["combined"]["total"]["gpu_minutes"], 0);
+        }
+        let snap = snapshot();
+        let r = pearl(snap.clone(), settings, request(0, true), 0)
+            .unwrap()
+            .0;
+        assert_eq!(r["combined"]["minutes_by_profile"]["Test"], 60);
+        assert_eq!(r["combined"]["minutes_by_profile"]["PRL"], 1380);
+        assert_eq!(snap.cards[0].2.len(), 1);
+        assert!(pearl(snap, Settings::default(), request(3, true), 0).is_err());
     }
 }

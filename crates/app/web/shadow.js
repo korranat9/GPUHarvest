@@ -64,6 +64,7 @@ function card({
   return el;
 }
 function hold(reason) {
+  resetPreview();
   tariffNow = null;
   pearl();
   warn(reason);
@@ -205,7 +206,7 @@ function pearl() {
   const net = yieldDaily * rate - cost;
   const text =
     net.toFixed(5) +
-    " THB net/day · " +
+    " THB net/day at flat rate · " +
     cost.toFixed(5) +
     " THB electricity · " +
     (rate > 0
@@ -255,6 +256,16 @@ async function poll() {
       " at " +
       time(v.sampled_at_ms);
     $("devices").replaceChildren(...v.rows.map(card));
+    const list = $("prlGpu");
+    const devices = v.rows.map((r) => String(r.index));
+    const key = v.rows.map((r) => r.index + "-" + r.health).join(",");
+    if (list.dataset.key !== key) {
+      const old = list.value;
+      list.replaceChildren(...devices.map((id) => new Option("GPU " + id, id)));
+      if (devices.includes(old)) list.value = old;
+      list.dataset.key = key;
+      resetPreview();
+    }
     tariffNow = tariff / 1000;
     pearl();
     $("inputs").textContent =
@@ -418,3 +429,108 @@ async function refreshReports() {
   }
 }
 refreshReports();
+
+let trialRevision = 0;
+function resetPreview() {
+  trialRevision++;
+  $("prlTable").replaceChildren();
+  $("prlStatus").textContent = "";
+  $("prlRun").disabled = false;
+}
+$("pearl").addEventListener("input", resetPreview);
+$("prlControls").addEventListener("change", resetPreview);
+$("prlRun").onclick = async () => {
+  if (!$("pearl").reportValidity()) return;
+  resetPreview();
+  const rev = trialRevision;
+  const status = $("prlStatus");
+  const gross = Math.floor(
+    $("yieldPrl").valueAsNumber * $("pricePrl").valueAsNumber * 1000,
+  );
+  if (gross > 4294967295) {
+    status.textContent = "Daily gross exceeds the supported range.";
+    return;
+  }
+  if (!$("prlGpu").value || tariffNow === null) {
+    status.textContent = "Waiting for fresh observations.";
+    return;
+  }
+  const device = Number($("prlGpu").value);
+  const payload = {
+    device,
+    gross_milli_thb_day: gross,
+    watts: Math.ceil($("powerPrl").valueAsNumber),
+    fee_bps: Math.round($("feePrl").valueAsNumber * 100),
+    assume_free: $("prlFree").checked,
+  };
+  $("prlRun").disabled = true;
+  status.textContent = "Comparing…";
+  try {
+    const res = await fetch("/api/v1/shadow/pearl", {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) throw Error();
+    const data = await res.json();
+    if (rev !== trialRevision) return;
+    const diff = data.combined.total.net - data.measured.total.net;
+    const cards = [];
+    for (const [key, title] of [
+      ["measured", "Benchmark jobs"],
+      ["pearl", "PRL only"],
+      ["combined", "Automatic mix"],
+    ]) {
+      const result = data[key],
+        t = result.total;
+      const panel = line("div", "", "prlCard");
+      panel.append(
+        line("small", title),
+        line("strong", t.net.toFixed(5) + " THB net"),
+      );
+      for (const [label, value] of [
+        ["Revenue", t.gross],
+        ["Fees", t.fees],
+        ["Electricity", t.energy],
+        ["kWh", t.kwh],
+      ]) {
+        const row = line("div", "", "row");
+        row.append(line("span", label), line("span", value.toFixed(5)));
+        panel.append(row);
+      }
+      const items = Object.entries(result.minutes_by_profile).map(
+        ([name, m]) => name + " " + m + " min",
+      );
+      panel.append(line("p", items.join(" · ") || "Idle for 24 hours"));
+      cards.push(panel);
+    }
+    $("prlTable").replaceChildren(...cards);
+    const protectedCard =
+      data.health !== "ready" &&
+      !(data.health === "external" && data.assume_free);
+    status.textContent =
+      "GPU " +
+      device +
+      " · " +
+      (protectedCard
+        ? "Protected throughout"
+        : (diff >= 0 ? "+" : "") +
+          diff.toFixed(5) +
+          " THB with PRL available") +
+      " · " +
+      (data.assume_free
+        ? "Existing work assumed finished"
+        : "Current availability") +
+      " · Start " +
+      stamp(data.start) +
+      " local · Market snapshot " +
+      stamp(data.quote_s * 1000);
+  } catch {
+    if (rev === trialRevision)
+      status.textContent =
+        "Comparison unavailable. Check fresh benchmark and price data.";
+  } finally {
+    if (rev === trialRevision) $("prlRun").disabled = false;
+  }
+};
