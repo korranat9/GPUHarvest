@@ -283,3 +283,36 @@ nav .navlink {
 .key span:last-child {
   border-color: #d89d44;
 }
+#output {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(315px, 100%), 1fr));
+  gap: 12px;
+}
+#output section {
+  background: #f5f9f7;
+  padding: 12px;
+  border-radius: 10px;
+}
+#output h3 {
+  margin: 0;
+}
+.compareRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 4px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.compareRow strong {
+  text-align: right;
+}
+#priceHistory {
+  overflow-wrap: anywhere;
+}
+#replay {
+  background: var(--green);
+  color: white;
+}

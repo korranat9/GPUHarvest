@@ -1,5 +1,7 @@
 //! Read-only counterfactuals over a single validated observation.
+mod backtest;
 use super::*;
+pub(super) use backtest::Archive;
 use serde_json::{Value, json};
 
 #[derive(Deserialize)]
@@ -47,6 +49,64 @@ impl Amount {
     }
 }
 
+fn step(
+    cards: &[(u32, Health, Vec<Profile>)],
+    settings: &Settings,
+    at: u64,
+    minute: u32,
+    free: bool,
+    running: &mut BTreeMap<u32, (String, u32)>,
+    total: &mut Amount,
+) -> Result<()> {
+    let price = settings.price(at);
+    for (id, health, profiles) in cards {
+        if *health != Health::Ready && !(free && *health == Health::External) {
+            continue;
+        }
+        let mut choices = profiles.clone();
+        if settings.restrict(*id, at, price, &mut choices).is_some() || choices.is_empty() {
+            running.remove(id);
+            continue;
+        }
+        let current = running
+            .get(id)
+            .filter(|(name, _)| choices.iter().any(|p| p.name == *name));
+        let device = Fixture {
+            id: id.to_string(),
+            health: Health::Ready,
+            current: current.map(|v| v.0.clone()),
+            dwell_s: current.map_or(0, |v| (minute - v.1) * 60),
+            profiles: choices,
+        };
+        let mut result = Scenario {
+            devices: vec![device],
+            tariff_milli_thb_kwh: price,
+            quote_age_s: 0,
+            paused: false,
+        }
+        .evaluate()
+        .map_err(anyhow::Error::msg)?;
+        let Some(name) = result.remove(0).selected else {
+            running.remove(id);
+            continue;
+        };
+        let p = profiles
+            .iter()
+            .find(|p| p.name == name)
+            .context("missing forecast profile")?;
+        let estimate = p.estimate(price, true);
+        total.gross += i64::from(p.gross_milli_thb_day);
+        total.energy += estimate.energy_milli_thb;
+        total.fees += estimate.fees_milli_thb;
+        total.minutes += 1;
+        total.watt_minutes += u64::from(p.incremental_w);
+        let since = current.filter(|v| v.0 == name).map_or(minute, |v| v.1);
+
+        running.insert(*id, (name, since));
+    }
+    Ok(())
+}
+
 fn project(snapshot: &Snapshot, settings: &Settings, start: u64, free: bool) -> Result<Value> {
     let mut hours = Vec::new();
     let mut total = Amount::default();
@@ -56,57 +116,21 @@ fn project(snapshot: &Snapshot, settings: &Settings, start: u64, free: bool) -> 
     let mut best = 0;
     for minute in 0..1440u32 {
         let at = start + u64::from(minute) * 60_000;
-        let price = settings.price(at);
+
         if settings.is_peak(at) {
             extend(&mut peaks, minute);
         }
         let before = total.net();
 
-        for (id, health, profiles) in &snapshot.cards {
-            if *health != Health::Ready && !(free && *health == Health::External) {
-                continue;
-            }
-            let mut choices = profiles.clone();
-            if settings.restrict(*id, at, price, &mut choices).is_some() || choices.is_empty() {
-                running.remove(id);
-                continue;
-            }
-            let current = running
-                .get(id)
-                .filter(|(name, _)| choices.iter().any(|p| p.name == *name));
-            let device = Fixture {
-                id: id.to_string(),
-                health: Health::Ready,
-                current: current.map(|v| v.0.clone()),
-                dwell_s: current.map_or(0, |v| (minute - v.1) * 60),
-                profiles: choices,
-            };
-            let mut result = Scenario {
-                devices: vec![device],
-                tariff_milli_thb_kwh: price,
-                quote_age_s: 0,
-                paused: false,
-            }
-            .evaluate()
-            .map_err(anyhow::Error::msg)?;
-            let Some(name) = result.remove(0).selected else {
-                running.remove(id);
-                continue;
-            };
-            let p = profiles
-                .iter()
-                .find(|p| p.name == name)
-                .context("missing forecast profile")?;
-            let estimate = p.estimate(price, true);
-            total.gross += i64::from(p.gross_milli_thb_day);
-            total.energy += estimate.energy_milli_thb;
-            total.fees += estimate.fees_milli_thb;
-            total.minutes += 1;
-            total.watt_minutes += u64::from(p.incremental_w);
-            let since = current.filter(|v| v.0 == name).map_or(minute, |v| v.1);
-
-            running.insert(*id, (name, since));
-        }
+        step(
+            &snapshot.cards,
+            settings,
+            at,
+            minute,
+            free,
+            &mut running,
+            &mut total,
+        )?;
         let margin = total.net() - before;
         if minute % 60 == 0 {
             hours.push(0i64);

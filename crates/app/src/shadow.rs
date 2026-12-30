@@ -70,10 +70,10 @@ fn read<T: DeserializeOwned>(agent: &ureq::Agent, port: u16, path: &str, key: &s
             .read_to_vec()?,
     )?)
 }
-fn observe(agent: &ureq::Agent, port: u16) -> Result<Frame> {
+fn observe(agent: &ureq::Agent, port: u16, quote: Quote) -> Result<Frame> {
     Ok(Frame {
         reports: read(agent, port, "market/reports", "market").context("Reports unavailable")?,
-        quote: read(agent, port, "market", "market").context("Market unavailable")?,
+        quote,
         sample: read(agent, port, "telemetry", "monitor").context("Telemetry unavailable")?,
     })
 }
@@ -327,6 +327,10 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
     );
     let initial = Settings::load(&pool, options.tariff_milli_thb_kwh.unwrap_or(4300)).await?;
     let (prices, mut updates) = tokio::sync::watch::channel(initial);
+    let mut archive = forecast::Archive::open(pool.clone()).await?;
+    let history = pool.clone();
+    let measured = pool.clone();
+    let previous = prices.clone();
     let baseline = prices.clone();
     let (publish, latest) = tokio::sync::watch::channel(None);
     let read_rules = prices.clone();
@@ -347,7 +351,18 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
         let mut warnings = Vec::new();
         while !tx.is_closed() {
             let start = Instant::now();
-            let frame = observe(&agent, options.monitor_port);
+            let quote = read::<Quote>(&agent, options.monitor_port, "market", "market")
+                .context("Market unavailable");
+            let frame = quote
+                .as_ref()
+                .map_err(|_| anyhow::anyhow!("Market unavailable"))
+                .and_then(|q| observe(&agent, options.monitor_port, q.clone()));
+            if let Ok(q) = quote
+                && let Err(err) = runtime.block_on(archive.record(clock(), &q, frame.as_ref().ok()))
+            {
+                eprintln!("Market archive failed: {err:#}");
+                return;
+            }
             let now = clock();
             // Keep the previous price through the last observed interval.
             if frame.as_ref().ok().map(|f| f.sample.sequence) != planner.last.map(|t| t.0)
@@ -408,6 +423,30 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
         tariff_milli_thb_kwh: u32,
     }
     let app = Router::new()
+        .route(
+            "/api/v1/shadow/reference-devices",
+            get(move |headers: HeaderMap| async move {
+                if !api::local(&headers, "shadow") {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                forecast::Archive::devices(&measured)
+                    .await
+                    .map(Json)
+                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
+            }),
+        )
+        .route(
+            "/api/v1/shadow/backtest",
+            axum::routing::post(
+                move |headers: HeaderMap, Json(draft): Json<Settings>| async move {
+                    if !api::local(&headers, "shadow") {
+                        return Err(StatusCode::FORBIDDEN);
+                    }
+                    let baseline = previous.borrow().clone();
+                    forecast::Archive::compare(history, baseline, draft, options.fee_bps).await
+                },
+            ),
+        )
         .route(
             "/api/v1/shadow/forecast",
             axum::routing::post(

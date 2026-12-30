@@ -170,3 +170,15 @@ Each minute uses the applicable Bangkok tariff, schedule, profile limits and swi
 The preview is a point-in-time estimate. It cannot predict market movements, future owner activity or actual earnings. Compare again for fresh inputs. An unavailable monitor or expired input blocks new previews.
 
 For local API use, send JSON to `POST /api/v1/shadow/forecast` with the usual shadow header. Supply `draft` as a complete settings object and `assume_free` as a boolean. The response includes the start in Unix milliseconds, quote timestamp in Unix seconds, hourly net THB, totals and half-open intervals in minutes from the start.
+
+## Historical policy backtests
+
+Open [Backtesting](http://127.0.0.1:8788/settings#backtest). Edit pricing, weekly windows or GPU limits and select **Run 7 & 30 days**. The comparison uses the current policy and unsaved draft without writing settings, scheduling work or changing lifetime totals. Expand the 24-hour breakdown to inspect gaps and daily net differences.
+
+While the shadow worker and monitor are connected, the SQLite ledger records new NiceHash and Bitkub quote pairs with the time first seen. The worker prunes prices older than 31 days on new observations. Expand **Daily prices** for local Bangkok calendar dates, BTC/THB bid ranges, sample counts and the last observed rates per algorithm. Keep the worker running to collect history. Fresh installations have no earlier prices.
+
+Both rolling windows end at the last complete minute. Each minute uses the latest observation available at its start, only when valid through the entire minute and containing every required rate. Gaps reset switching history. Coverage includes idle decisions. Missing minutes contribute neither earnings nor expenses and are never extrapolated. The 24-hour breakdown is aligned to the rolling window.
+
+The replay assumes all benchmarked devices were available. It applies the current fee and latest stored reference speeds and watts to historical prices, including dates before those measurements. Reference measurements remain usable for historical scenarios after the live freshness window expires. The live scheduler still requires fresh reports. Results estimate hypothetical hashpower sales and exclude actual pool payouts, downtime and historical owner activity.
+
+Local clients can send the complete draft settings as JSON to `POST /api/v1/shadow/backtest` with the shadow header. The response contains coverage in minutes, both cost summaries, daily results and sampled prices. Bid values use satang and paying rates use femto-BTC per GH/s per day.

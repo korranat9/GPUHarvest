@@ -97,11 +97,19 @@ async function init() {
     for (const row of status.view.rows) seen.add(String(row.index));
     live = true;
   } catch {}
+  if (!live) {
+    try {
+      const saved = await (
+        await fetch("/api/v1/shadow/reference-devices", { headers })
+      ).json();
+      for (const id of saved) seen.add(String(id));
+    } catch {}
+  }
   if (!live)
     $("devicesForm").append(
       element(
         "p",
-        "Monitor unavailable. Only saved devices are shown. Reload after recovery.",
+        "Monitor unavailable. Showing saved policies and benchmark indices. Reload after recovery.",
       ),
     );
   ids = [...seen].sort((a, b) => a - b);
@@ -134,6 +142,11 @@ async function init() {
   $("save").disabled = false;
   $("preview").disabled = false;
   compare();
+  $("replay").disabled = false;
+  if (location.hash === "#backtest") {
+    $("backtest").scrollIntoView();
+    replay();
+  }
   if (location.hash === "#forecast") $("forecast").scrollIntoView();
   $("feedback").textContent = "Changes affect simulated work only.";
 }
@@ -183,6 +196,10 @@ function draft() {
 }
 let revision = 0;
 function invalidate() {
+  replayVersion++;
+  $("output").replaceChildren();
+  $("replayStatus").textContent = "Run again to compare updated settings.";
+  $("replay").disabled = false;
   revision++;
   $("comparison").hidden = true;
   $("forecastStatus").textContent =
@@ -367,5 +384,157 @@ async function compare() {
     if (version === revision) $("forecastStatus").textContent = err.message;
   } finally {
     if (version === revision) $("preview").disabled = false;
+  }
+}
+
+let replayVersion = 0;
+$("jumpBack").onclick = () => $("backtest").scrollIntoView();
+$("replay").onclick = replay;
+const ict = (ms) =>
+  new Date(ms).toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Bangkok",
+  });
+function resultCard(w) {
+  const box = element("section");
+  const percent = ((100 * w.covered) / (1440 * w.days)).toFixed(3);
+  box.append(
+    element("h3", w.days + " days"),
+    element(
+      "small",
+      w.covered + " of " + 1440 * w.days + " min · " + percent + "%",
+    ),
+  );
+  if (!w.covered) {
+    box.append(element("p", "Waiting for complete price intervals."));
+    return box;
+  }
+  const diff = w.draft.net - w.current.net;
+  box.append(
+    element(
+      "p",
+      diff === 0
+        ? "Equal net"
+        : (diff > 0 ? "Draft ahead by " : "Current ahead by ") +
+            money(Math.abs(diff)) +
+            " THB",
+    ),
+  );
+  for (const [name, key] of [
+    ["THB", null],
+    ["Revenue", "gross"],
+    ["Fees", "fees"],
+    ["Electricity", "energy"],
+    ["Net", "net"],
+    ["kWh", "kwh"],
+    ["GPU hours", "gpu_minutes"],
+  ]) {
+    const row = element("div");
+    row.className = "compareRow";
+    row.append(element("span", name));
+    for (const [label, data] of [
+      ["Current", w.current],
+      ["Draft", w.draft],
+    ])
+      row.append(
+        element(
+          "strong",
+          key ? money(data[key] / (key === "gpu_minutes" ? 60 : 1)) : label,
+        ),
+      );
+    box.append(row);
+  }
+  const details = element("details");
+  details.append(element("summary", "Net THB by 24-hour period"));
+  for (const day of w.daily.slice().reverse()) {
+    details.append(
+      element(
+        "p",
+        "Through " +
+          ict(day.end) +
+          " · " +
+          (day.minutes
+            ? day.minutes +
+              " min · Current " +
+              money(day.current) +
+              " / Draft " +
+              money(day.draft)
+            : "No coverage"),
+      ),
+    );
+  }
+  box.append(details);
+  return box;
+}
+async function replay() {
+  if (!$("rules").reportValidity()) return;
+  const version = ++replayVersion;
+  $("output").replaceChildren();
+  $("replay").disabled = true;
+  $("replayStatus").textContent = "Replaying recorded prices…";
+  try {
+    const res = await fetch("/api/v1/shadow/backtest", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(draft()),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok)
+      throw Error(
+        "Backtest unavailable. Check benchmark reports and settings.",
+      );
+    const data = await res.json();
+    if (version !== replayVersion) return;
+    $("output").replaceChildren(...data.windows.map(resultCard));
+    $("replayStatus").textContent =
+      "Through " +
+      ict(data.end) +
+      " ICT · Benchmark reference " +
+      ict(data.measured_s * 1000) +
+      " · " +
+      data.fee_bps / 100 +
+      "% fees. Observed minutes only, with no extrapolation.";
+    $("priceHistory").replaceChildren(
+      ...data.prices.reverse().map((row) => {
+        const box = element("div");
+        box.append(
+          element(
+            "strong",
+            new Date(row.date_ms).toISOString().slice(0, 10) +
+              " · " +
+              row.count +
+              " samples",
+          ),
+        );
+        box.append(
+          element(
+            "p",
+            "BTC/THB · Low " +
+              row.low / 100 +
+              " · High " +
+              row.high / 100 +
+              " · Last " +
+              row.last / 100,
+          ),
+        );
+        box.append(
+          element(
+            "p",
+            "Last BTC/GH/day · " +
+              Object.entries(row.rates)
+                .map(([k, v]) => k + " " + (v / 1e15).toFixed(12))
+                .join(" · "),
+          ),
+        );
+        return box;
+      }),
+    );
+  } catch (err) {
+    if (version === replayVersion) $("replayStatus").textContent = err.message;
+  } finally {
+    if (version === replayVersion) $("replay").disabled = false;
   }
 }

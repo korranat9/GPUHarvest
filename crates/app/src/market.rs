@@ -261,6 +261,11 @@ impl Quote {
             input.fee_bps <= 10000 && input.tariff_milli_thb_kwh <= 1_000_000,
             "invalid fee or tariff"
         );
+        self.price_reference(input)
+    }
+
+    // Historical replay uses the measured throughput as a fixed scenario input.
+    pub(crate) fn price_reference(&self, input: &Inputs) -> Result<Vec<Projection>> {
         let algorithm = input.benchmark.algorithm;
         let rate = *self
             .femto_btc_per_gh_day

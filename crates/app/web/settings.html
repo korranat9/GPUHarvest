@@ -94,7 +94,26 @@
             <p id="basis"></p>
           </div>
         </section>
+        <section class="player" id="backtest">
+          <small>05 · Historical simulation</small>
+          <h2>Policy backtest</h2>
+          <p>
+            Compare the current policy and your draft against locally observed
+            NiceHash and Bitkub prices. Both runs assume measured GPUs were
+            available throughout. Missing minutes are excluded.
+          </p>
+          <button id="replay" disabled type="button">
+            Run 7 &amp; 30 days
+          </button>
+          <p id="replayStatus" role="status"></p>
+          <div id="output"></div>
+          <details>
+            <summary>Daily prices · Bangkok time</summary>
+            <div id="priceHistory"></div>
+          </details>
+        </section>
         <div class="savebar">
+          <button id="jumpBack" type="button">Backtest</button>
           <button type="button" id="jump">Forecast</button>
           <button type="submit" id="save" disabled>Save settings</button
           ><span role="status" id="feedback">Loading…</span>
