@@ -56,6 +56,7 @@ struct Card {
 }
 #[derive(Default, Deserialize, Serialize)]
 struct Activity {
+    fan_percent: Option<u32>,
     processes: Option<usize>,
     compute_processes: Option<usize>,
     graphics_processes: Option<usize>,
@@ -540,6 +541,7 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
             ),
         )
         .merge(crate::pearl::routes())
+        .merge(crate::pool::routes())
         .route(
             "/api/v1/shadow/pearl",
             axum::routing::post(

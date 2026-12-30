@@ -34,3 +34,4 @@ tempfile = { version = "3", optional = true }
 [features]
 cuda-trial = ["dep:tempfile"]
 miner-bench = ["dep:tempfile"]
+live-trial = ["miner-bench"]

@@ -8,6 +8,7 @@ mod miner;
 #[cfg(all(target_os = "linux", feature = "miner-bench"))]
 mod offline;
 mod pearl;
+mod pool;
 mod shadow;
 mod shares;
 mod simulator;
@@ -46,6 +47,14 @@ struct Cli {
 enum Command {
     /// Check the bundled handoff without accessing hardware.
     Doctor,
+    /// Read an Ergo pool account using a public BTC address file.
+    PoolStatus {
+        #[arg(long)]
+        address_file: PathBuf,
+    },
+    /// Supervise one bounded 2Miners Ergo session on Linux.
+    #[cfg(all(target_os = "linux", feature = "live-trial"))]
+    MinerLive(offline::live::Options),
     /// Summarize lolMiner share messages from standard input.
     MinerShares,
     /// Verify a Linux lolMiner 1.98a binary without executing it.
@@ -259,6 +268,15 @@ async fn main() -> Result<()> {
             );
         }
         Command::MinerShares => return print_json(&shares::summarize(std::io::stdin().lock())?),
+        Command::PoolStatus { address_file } => return print_json(&pool::fetch(&address_file)?),
+        #[cfg(all(target_os = "linux", feature = "live-trial"))]
+        Command::MinerLive(opts) => {
+            anyhow::ensure!(
+                !dry_run || !opts.execute,
+                "--dry-run conflicts with --execute"
+            );
+            return print_json(&offline::live::run(opts)?);
+        }
         Command::Doctor => {
             let events: Vec<Event> = serde_json::from_str(simulator::DEMO)?;
             let frames = simulator::replay(&events)?;

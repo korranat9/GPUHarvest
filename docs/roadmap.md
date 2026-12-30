@@ -28,10 +28,11 @@ This is a development preview. Each stage needs its own tests and review before 
 - [x] Exercise the offline watchdog with sleep workers, simulated client arrival, stale readings and cancellation. Check sandbox parent loss on Linux.
 - [x] Summarize accepted and rejected share messages from private logs without storing raw text.
 - [x] Verify offline controller disconnect during CUDA initialization on two physical GPUs. Test persistent pause and restart refusal with an isolated worker.
-- [ ] Exercise owner arrival during sustained load and operator pause on hardware. Verify reboot recovery without launching live work.
+- [x] [Verify owner arrival during real hashing](live-trial.md) on two GPUs individually and read pool counters on demand.
+- [ ] Verify persistent operator pause during a hardware session and recovery without automatic live restart.
 - [ ] Verify explicit opt-in, emergency stop and owner reclaim on hardware. Compare client identities, memory and power limits before and after each run.
 - [ ] Reconcile accepted and rejected shares with pool records and measured energy before reporting realized income. Keep estimates separate.
 
 ## Current limits
 
-Simulation uses exclusive leases and manual time. The Linux NVML viewer is read-only. Mining lab uses synthetic profiles. The separate market page can price real measurements. Pool adapters, unattended workload supervision, payout accounting, live workload recovery, tuning and automated service installation remain deferred. Shadow decisions never reach hardware or change the scenario journal.
+Simulation uses exclusive leases and manual time. The Linux NVML viewer is read-only. Mining lab uses synthetic profiles. The separate market page can price real measurements. Additional pools, unattended workload supervision, payout accounting, live workload recovery, tuning and automated service installation remain deferred. Shadow decisions never reach hardware or change the scenario journal.

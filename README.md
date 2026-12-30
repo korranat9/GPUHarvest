@@ -51,7 +51,7 @@ cargo run --locked -- --dry-run request render --profile inference --gpus sim-0,
 
 ## Measure and compare hashpower
 
-[Follow the market guide](docs/market.md) to read a local Rigel API, replay two synthetic recordings or benchmark an explicitly approved lolMiner binary offline on Linux. Public price requests require an explicit market command or flag. Reports show estimated 24-hour costs and margins. No accounts, pool connections or payouts are managed by GPUHarvest.
+[Follow the market guide](docs/market.md) to read a local Rigel API, replay two synthetic recordings or benchmark an explicitly approved lolMiner binary offline on Linux. Public price requests require an explicit market command or flag. Reports show estimated 24-hour costs and margins. Use the [supervised trial guide](docs/live-trial.md) for read-only pool records and the separate opt-in Linux feature for bounded live mining. GPUHarvest never creates wallets or initiates payouts.
 
 ## Simulate a mining decision
 

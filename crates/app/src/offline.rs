@@ -1,4 +1,6 @@
-//! Only the checksum-pinned offline benchmark is accepted. No pool, wallet or user arguments.
+//! Pinned worker supervision. Pool access requires a separate build feature.
+#[cfg(feature = "live-trial")]
+pub mod live;
 use crate::binary::DIGEST;
 use crate::{
     miner::{Algorithm, Benchmark, ResultRow, Source},
@@ -189,91 +191,102 @@ impl Sample {
 }
 
 fn sandbox(binary: &Path, base: &Sample, algorithm: &str) -> Command {
+    let mut cmd = isolated(binary, base, false);
+    cmd.args(["--benchepoch", "440", "--benchmark", algorithm]);
+    cmd
+}
+fn isolated(binary: &Path, base: &Sample, network: bool) -> Command {
     let device = format!("/dev/nvidia{}", base.minor);
     let mut cmd = Command::new("/usr/bin/bwrap");
-    cmd.env_clear()
-        .args([
-            "--unshare-all",
-            "--new-session",
-            "--die-with-parent",
-            "--cap-drop",
-            "ALL",
-            "--clearenv",
-            "--ro-bind",
-            "/usr/lib",
-            "/usr/lib",
-            "--ro-bind",
-            "/usr/lib64",
-            "/usr/lib64",
-            "--symlink",
-            "/usr/lib",
-            "/lib",
-            "--symlink",
-            "/usr/lib64",
-            "/lib64",
-            "--ro-bind",
-            "/etc/ld.so.cache",
-            "/etc/ld.so.cache",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--tmpfs",
-            "/tmp",
-            "--chdir",
-            "/tmp",
-            "--setenv",
-            "HOME",
-            "/tmp",
-            "--setenv",
-            "CUDA_CACHE_DISABLE",
-            "1",
-            "--ro-bind",
-            "/sys/bus/pci",
-            "/sys/bus/pci",
-            "--ro-bind",
-            "/sys/devices",
-            "/sys/devices",
-            "--dev-bind",
-            "/dev/nvidiactl",
-            "/dev/nvidiactl",
-            "--dev-bind",
-            "/dev/nvidia-uvm",
-            "/dev/nvidia-uvm",
-            "--dev-bind",
-            &device,
-            &device,
-            "--setenv",
-            "CUDA_VISIBLE_DEVICES",
-            &base.uuid,
-            "--ro-bind",
-        ])
-        .arg(binary)
-        .args([
-            "/miner",
-            "/miner",
-            "--nocolor",
-            "1",
-            "--no-oc-reset",
-            "1",
-            "--no-cl",
-            "1",
-            "--watchdog",
-            "off",
-            "--devices",
-            "0",
-            "--apiport",
-            "0",
-            "--shortstats",
-            "2",
-            "--longstats",
-            "60",
-            "--benchepoch",
-            "440",
-            "--benchmark",
-            algorithm,
-        ])
-        .stdin(Stdio::null());
+    cmd.env_clear().args(["--unshare-all"]);
+    if network {
+        cmd.arg("--share-net");
+        for path in [
+            "/etc/resolv.conf",
+            "/etc/hosts",
+            "/etc/nsswitch.conf",
+            "/etc/ssl/certs",
+        ] {
+            cmd.args(["--ro-bind", path, path]);
+        }
+    }
+    cmd.args([
+        "--new-session",
+        "--die-with-parent",
+        "--cap-drop",
+        "ALL",
+        "--clearenv",
+        "--ro-bind",
+        "/usr/lib",
+        "/usr/lib",
+        "--ro-bind",
+        "/usr/lib64",
+        "/usr/lib64",
+        "--symlink",
+        "/usr/lib",
+        "/lib",
+        "--symlink",
+        "/usr/lib64",
+        "/lib64",
+        "--ro-bind",
+        "/etc/ld.so.cache",
+        "/etc/ld.so.cache",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+        "--chdir",
+        "/tmp",
+        "--setenv",
+        "HOME",
+        "/tmp",
+        "--setenv",
+        "CUDA_CACHE_DISABLE",
+        "1",
+        "--ro-bind",
+        "/sys/bus/pci",
+        "/sys/bus/pci",
+        "--ro-bind",
+        "/sys/devices",
+        "/sys/devices",
+        "--dev-bind",
+        "/dev/nvidiactl",
+        "/dev/nvidiactl",
+        "--dev-bind",
+        "/dev/nvidia-uvm",
+        "/dev/nvidia-uvm",
+        "--dev-bind",
+        &device,
+        &device,
+        "--setenv",
+        "CUDA_VISIBLE_DEVICES",
+        &base.uuid,
+        "--ro-bind",
+    ])
+    .arg(binary)
+    .args([
+        "/miner",
+        "/miner",
+        "--nocolor",
+        "1",
+        "--no-oc-reset",
+        "1",
+        "--no-cl",
+        "1",
+        "--watchdog",
+        "off",
+        "--devices",
+        "0",
+        "--apiport",
+        "0",
+        "--shortstats",
+        "2",
+        "--longstats",
+        "60",
+    ])
+    .stdin(Stdio::null());
     cmd
 }
 
@@ -593,7 +606,7 @@ mod tests {
         Ok(())
     }
 
-    fn idle() -> Sample {
+    pub(super) fn idle() -> Sample {
         Sample {
             clients: BTreeMap::new(),
             started: Instant::now(),

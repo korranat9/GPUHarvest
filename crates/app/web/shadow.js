@@ -73,6 +73,14 @@ function card({
         " W live",
       "job",
     ),
+    line(
+      "div",
+      "Fan target · " +
+        (activity.fan_percent == null
+          ? "Unavailable"
+          : activity.fan_percent + "%"),
+      "job",
+    ),
     ...activityLines(activity),
     line("div", "Hold at 72 °C · Resume at ≤65 °C after 30 s", "job"),
     line("div", "Estimated net · THB / day", "memory"),
@@ -652,5 +660,66 @@ $("quotePrl").onclick = async () => {
     }
   } finally {
     $("quotePrl").disabled = false;
+  }
+};
+
+let poolExpiry;
+$("poolCheck").onclick = async () => {
+  clearTimeout(poolExpiry);
+  const panel = $("poolData"),
+    note = $("poolNote");
+  panel.replaceChildren();
+  $("poolCheck").disabled = true;
+  note.textContent = "Checking pool records…";
+  try {
+    const res = await fetch("/api/v1/shadow/pool", {
+      headers,
+      signal: AbortSignal.timeout(9000),
+    });
+    if (res.status === 404) {
+      note.textContent =
+        "Set GPUHARVEST_POOL_ADDRESS_FILE before starting shadow to enable account checks.";
+      return;
+    }
+    if (!res.ok) throw Error();
+    const { account: a } = await res.json();
+    const remaining = a.updatedAt + 300000 - Date.now();
+    if (!(remaining > 0)) throw Error();
+    note.textContent =
+      "Pool snapshot · " +
+      stamp(a.updatedAt) +
+      " · Raw pool units. Missing values are shown as —.";
+    for (const [label, value] of [
+      [
+        "Valid / stale / invalid shares",
+        [a.sharesValid, a.sharesStale, a.sharesInvalid].join(" / "),
+      ],
+      [
+        "Last share",
+        a.stats.lastShare ? stamp(a.stats.lastShare * 1000) : null,
+      ],
+      ["Reward · 24 hours", a["24hreward"]],
+      ...[7, 30].map((d) => [
+        "Reward · " + d + " days",
+        a.sumrewards.find((r) => r.seconds === d * 86400)?.reward,
+      ]),
+      ["Unpaid balance", a.stats.balance],
+      ["Immature", a.stats.immature],
+      ["Paid", a.stats.paid],
+      ["Payment count", a.paymentsTotal],
+    ]) {
+      const row = line("div", "", "row");
+      row.append(line("span", label), line("strong", value ?? "—"));
+      panel.append(row);
+    }
+    poolExpiry = setTimeout(() => {
+      panel.replaceChildren();
+      note.textContent = "Snapshot expired. Check pool records again.";
+    }, remaining);
+  } catch {
+    note.textContent =
+      "No fresh pool record available. Check the address file and connection.";
+  } finally {
+    $("poolCheck").disabled = false;
   }
 };
