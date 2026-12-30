@@ -39,6 +39,7 @@ function card({ health, decision: d }) {
   return el;
 }
 function hold(reason) {
+  warn(reason);
   $("summary").textContent = reason + " · All simulated assignments suspended";
   $("devices").replaceChildren();
   $("inputs").textContent = "Waiting for fresh telemetry, reports and prices.";
@@ -173,6 +174,11 @@ async function poll() {
       tariff_milli_thb_kwh: tariff,
       fee_bps: fee,
     } = await res.json();
+    if (!$("price").dataset.loaded) {
+      $("price").value = tariff / 1000;
+      $("price").dataset.loaded = "true";
+      $("save").disabled = false;
+    }
     renderLedger(ledger);
     if (!browsing) renderChanges(changes);
     clearTimeout(expiry);
@@ -180,6 +186,12 @@ async function poll() {
     const remaining = v.valid_until_ms - Date.now();
     if (remaining <= 0) throw Error();
     expiry = setTimeout(() => hold("Expired observation"), remaining);
+    warn(
+      v.rows
+        .filter((r) => ["hot", "unknown", "stale"].includes(r.health))
+        .map((r) => "GPU " + r.index + " · " + labels[r.health])
+        .join(" / "),
+    );
     $("summary").textContent =
       v.rows.filter((r) => r.decision.selected).length +
       " of " +
@@ -208,3 +220,165 @@ async function poll() {
   }
 }
 poll();
+
+let previous = "",
+  notify = false;
+function warn(message) {
+  if (previous === message) return;
+  previous = message;
+  $("alerts").hidden = !message;
+  $("alerts").textContent = message;
+  if (notify && message) {
+    try {
+      new Notification("GPUHarvest · Simulation", {
+        body: message,
+        tag: "shadow",
+      });
+    } catch {
+      $("permission").textContent =
+        "Desktop delivery unavailable. In-page alerts remain active.";
+    }
+  }
+}
+$("notify").onclick = async () => {
+  try {
+    notify =
+      !notify &&
+      "Notification" in window &&
+      (await Notification.requestPermission()) === "granted";
+    $("notify").textContent = notify
+      ? "Disable browser alerts"
+      : "Enable browser alerts";
+    $("permission").textContent = notify
+      ? "Enabled while this page is open."
+      : "In-page alerts only.";
+  } catch {
+    $("permission").textContent = "Browser notifications unavailable.";
+  }
+};
+const headers = { "X-GPUHarvest": "shadow" };
+$("save").onclick = async () => {
+  if (!$("price").reportValidity()) return;
+  $("save").disabled = true;
+  const value = Math.round($("price").valueAsNumber * 1000);
+  try {
+    const res = await fetch("/api/v1/shadow/tariff", {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ tariff_milli_thb_kwh: value }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) throw Error();
+    $("feedback").textContent =
+      "Saved " + (value / 1000).toFixed(3) + " THB/kWh for the next sample.";
+  } catch {
+    $("feedback").textContent = "Save unconfirmed. Check the active tariff.";
+  } finally {
+    $("save").disabled = false;
+  }
+};
+
+let reports = { daily: {}, monthly: {} },
+  period = "daily",
+  limit = 7;
+function entries() {
+  return Object.entries(reports[period]).sort(([a], [b]) => a.localeCompare(b));
+}
+function renderReports() {
+  const data = entries(),
+    bars = data.slice(period === "daily" ? -14 : -12);
+  $("caption").textContent = bars.length
+    ? "Gross THB · Latest " +
+      bars.length +
+      " active periods · Current period may be partial"
+    : "No recorded runtime yet. Reports start with the first simulated interval after upgrading.";
+  $("chart").replaceChildren();
+  const max = Math.max(0, ...bars.map(([, t]) => t.gross_thb));
+  for (const [date, t] of bars) {
+    const bar = line("div", "", "bar");
+    const meter = document.createElement("meter");
+    meter.max = max || 1;
+    meter.value = t.gross_thb;
+    meter.setAttribute("aria-label", date + " revenue in THB");
+    bar.append(
+      line("span", date),
+      meter,
+      line("strong", t.gross_thb.toFixed(6)),
+    );
+    $("chart").append(bar);
+  }
+  const open = new Set(
+    [...$("periods").querySelectorAll("details[open]")].map((e) => e.id),
+  );
+  $("periods").replaceChildren(
+    ...data
+      .slice(-limit)
+      .reverse()
+      .map(([date, t]) => {
+        const detail = line("details", "");
+        detail.id = "report-" + date;
+        detail.open = open.has(detail.id);
+        detail.append(
+          line("summary", date + " · Net " + t.net_thb.toFixed(6) + " THB"),
+          metrics(t),
+          line("p", runtime(t)),
+        );
+        return detail;
+      }),
+  );
+  $("more").hidden = data.length <= limit;
+  $("csv").disabled = !data.length;
+}
+for (const key of ["daily", "monthly"])
+  $(key).onclick = () => {
+    $(period).setAttribute("aria-pressed", "false");
+    period = key;
+    limit = 7;
+    $(period).setAttribute("aria-pressed", "true");
+    renderReports();
+  };
+$("more").onclick = () => {
+  limit += 14;
+  renderReports();
+};
+$("csv").onclick = () => {
+  const keys = [
+    "gross_thb",
+    "fees_thb",
+    "energy_thb",
+    "net_thb",
+    "kwh",
+    "gpu_ms",
+  ];
+  const lines = [
+    ["period_ict", ...keys],
+    ...entries().map(([date, t]) => [date, ...keys.map((k) => t[k])]),
+  ];
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob([lines.map((row) => row.join(",")).join("\r\n")], {
+      type: "text/csv",
+    }),
+  );
+  a.download = "gpuharvest-simulation-" + period + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+async function refreshReports() {
+  try {
+    const res = await fetch("/api/v1/shadow/reports", {
+      headers,
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) throw Error();
+    reports = await res.json();
+    renderReports();
+    $("report-error").textContent = "";
+  } catch {
+    $("report-error").textContent =
+      "Report refresh failed. Displayed totals may be outdated.";
+  } finally {
+    setTimeout(refreshReports, 10000);
+  }
+}
+refreshReports();

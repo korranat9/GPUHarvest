@@ -101,7 +101,7 @@ Run the scheduler on the same host or use a [local SSH forward](monitoring.md) t
 gpuharvest shadow --monitor-port 8787 --port 8788 --tariff-milli-thb-kwh 4300 --fee-bps 0
 ```
 
-Open [GPU assignments](http://127.0.0.1:8788). The worker runs with the browser closed. Stop it with Ctrl+C. The [shadow ledger](#history-and-recovery) persists across restarts. The Market page's form only affects that page. Restart the worker to change scheduler costs.
+Open [GPU assignments](http://127.0.0.1:8788). The worker runs with the browser closed. Stop it with Ctrl+C. The [shadow ledger](#history-and-recovery) persists across restarts. The Market page's form only affects that page. Use **Save tariff** on GPU assignments to change the simulated electricity price.
 
 - Every half second the worker reads the monitor's cached reports, quotes and telemetry over loopback. It never starts a miner, sends commands, reserves hardware or changes another process. A release ends a simulated assignment.
 - Only a ready card with zero processes can take the highest positive estimated daily margin. A resident graphics or compute context protects the card even at zero utilization. A missing profile leaves that device idle.
@@ -123,7 +123,7 @@ The shadow worker creates `shadow.db` in the working directory by default. Choos
 gpuharvest shadow --monitor-port 8787 --ledger workstation.db --tariff-milli-thb-kwh 4300 --fee-bps 0
 ```
 
-Repeat the command after a restart. Supply the intended cost settings on every launch. Past totals retain their original rates. A single writer holds the adjacent lock file. Keep that file in place and use SQLite's backup facility for a live backup.
+Repeat the command after a restart. Omit the tariff argument to reuse the dashboard setting. Supply fees on each launch. Past totals retain their original rates. A single writer holds the adjacent lock file. Keep that file in place and use SQLite's backup facility for a live backup.
 
 - **Accumulated estimates** shows gross revenue, fees, electricity, net THB, GPU-hours and kWh. Expand a device with recorded runtime for its breakdown. Two assigned cards running for an hour contribute two GPU-hours. Protected and idle cards add nothing.
 - **Assignment history** shows the latest 32 starts, switches and releases with local timestamps and reasons. Select **Browse history** for older pages. Entries remain in SQLite until you remove the ledger. Earlier in-memory sessions cannot be imported.
@@ -136,3 +136,15 @@ The live response includes `ledger.total`, `ledger.devices`, `ledger.saved_ms` a
 ```sh
 curl -fsS -H 'X-GPUHarvest: shadow' http://127.0.0.1:8788/api/v1/shadow/history
 ```
+
+## Period reports and alerts
+
+On **GPU assignments**, choose **Daily** or **Monthly**. The chart shows gross simulated THB for the latest 14 active days or 12 active months. Expand a period for fees, electricity, net, energy and runtime. **Download CSV** exports all recorded periods at the selected granularity. The dashboard refreshes these reports every ten seconds.
+
+Reporting uses Bangkok time (UTC+7). Intervals crossing midnight are split at the boundary. Daily totals commit with the matching ledger update. Months aggregate those daily amounts before display rounding. Periods without assigned runtime are omitted. Existing lifetime totals remain intact on upgrade. Earlier checkpoints lack the interval data needed to reconstruct historical daily earnings.
+
+**Save tariff** accepts 0 through 1,000 THB/kWh in increments of 0.001. The next fresh sample applies the new price going forward. The ledger remembers the dashboard setting. An explicit CLI tariff overrides it for that launch until another dashboard edit. With neither setting, the example tariff is 4.30 THB/kWh.
+
+The worker logs changes in thermal or telemetry warnings and input failures to standard error. The open dashboard also warns on loss of connection and expired observations. Normal external activity simply protects the card. Select **Enable browser alerts** to request desktop notifications for new warnings while the page remains open. Permission, browser support and operating system settings affect delivery. No external notification service is used.
+
+Local API clients must send `X-GPUHarvest: shadow`. Read `GET /api/v1/shadow/reports` for both granularities. To save a tariff, send JSON such as `{"tariff_milli_thb_kwh":4300}` to `POST /api/v1/shadow/tariff`. Use a trusted local machine because this header does not authenticate local processes.

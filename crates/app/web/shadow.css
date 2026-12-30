@@ -38,3 +38,66 @@ summary {
 #page-status:empty {
   display: none;
 }
+#alerts {
+  padding: 16px;
+  background: #ffead2;
+  color: #863a08;
+  border-radius: 10px;
+  margin-bottom: 16px;
+  font-weight: 600;
+}
+.controls,
+.bar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.controls {
+  margin: 14px 0;
+  align-items: flex-end;
+}
+.controls input {
+  margin: 6px 0 0;
+}
+.controls label {
+  margin: 0;
+  max-width: 212px;
+  font-size: 14px;
+}
+#notify {
+  margin-top: 16px;
+}
+#feedback,
+#permission {
+  font-size: 14px;
+  color: var(--green);
+}
+.bar {
+  font: 13px var(--mono);
+  margin: 10px 0;
+  gap: 8px;
+}
+.bar meter {
+  margin: 0;
+  flex: 1;
+  min-width: 38px;
+  background: #e3eee8;
+  height: 13px;
+}
+.bar meter::-webkit-meter-bar {
+  background: #e3eee8;
+}
+.bar meter::-webkit-meter-optimum-value {
+  background: #008668;
+}
+button[aria-pressed="true"] {
+  color: white;
+  background: var(--green);
+}
+.buttons {
+  flex-wrap: wrap;
+}
+#report-error:empty {
+  display: none;
+}

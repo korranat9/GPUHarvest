@@ -29,6 +29,7 @@
         </div>
       </div>
       <p role="status" id="summary">Waiting for the monitor…</p>
+      <div id="alerts" role="alert" hidden></div>
       <section id="devices" aria-label="Simulated assignments"></section>
       <section class="player">
         <small>All time · Simulation only</small>
@@ -43,10 +44,45 @@
         </p>
       </section>
       <section class="player">
+        <div class="row">
+          <div>
+            <small>Simulated · Bangkok time</small>
+            <h2>Revenue history</h2>
+          </div>
+          <div class="buttons">
+            <button id="daily" aria-pressed="true">Daily</button
+            ><button id="monthly" aria-pressed="false">Monthly</button>
+          </div>
+        </div>
+        <p id="caption"></p>
+        <div id="chart"></div>
+        <div id="periods"></div>
+        <div class="buttons">
+          <button id="more">Older periods</button
+          ><button id="csv">Download CSV</button>
+        </div>
+        <p id="report-error" role="status"></p>
+      </section>
+      <section class="player">
         <small>NiceHash · Bitkub</small>
         <h2>Decision inputs</h2>
         <p id="inputs"></p>
         <div id="time"></div>
+        <div class="controls">
+          <label
+            >Electricity (THB/kWh)<input
+              type="number"
+              id="price"
+              min="0"
+              max="1000"
+              step="0.001"
+              required
+          /></label>
+          <button id="save" disabled>Save tariff</button>
+        </div>
+        <div id="feedback" role="status"></div>
+        <button id="notify">Enable browser alerts</button>
+        <div id="permission"></div>
       </section>
       <section class="player">
         <small>SQLite · Newest first</small>

@@ -28,8 +28,8 @@ pub struct Options {
     monitor_port: u16,
     #[arg(long,default_value_t=8788,value_parser=clap::value_parser!(u16).range(1024..))]
     port: u16,
-    #[arg(long,default_value_t=4300,value_parser=clap::value_parser!(u32).range(..=1000000))]
-    tariff_milli_thb_kwh: u32,
+    #[arg(long,value_parser=clap::value_parser!(u32).range(..=1000000))]
+    tariff_milli_thb_kwh: Option<u32>,
     #[arg(long,default_value_t=0,value_parser=clap::value_parser!(u16).range(..=10000))]
     fee_bps: u16,
 }
@@ -153,6 +153,7 @@ impl Planner {
             fee_bps,
             ..
         } = options;
+        let tariff_milli_thb_kwh = tariff_milli_thb_kwh.unwrap_or(4300);
         for benchmark in reports {
             ensure!(
                 !matches!(benchmark.source, Source::Fixture),
@@ -293,6 +294,19 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", options.port)).await?;
     let mut ledger = ledger::Ledger::open(path, options.monitor_port).await?;
     let pool = ledger.pool.clone();
+    let mut options = options;
+    let saved: Option<i64> = sqlx::query_scalar("SELECT price FROM shadow_tariff WHERE id=1")
+        .fetch_optional(&pool)
+        .await?;
+    options.tariff_milli_thb_kwh = Some(
+        options
+            .tariff_milli_thb_kwh
+            .or(saved.map(|v| v as u32))
+            .unwrap_or(4300),
+    );
+    let (prices, mut updates) = tokio::sync::watch::channel(options.tariff_milli_thb_kwh);
+    let settings = std::sync::Arc::new(tokio::sync::Mutex::new(pool.clone()));
+    let reporting = pool.clone();
     let runtime = tokio::runtime::Handle::current();
     let (tx, rx) = tokio::sync::watch::channel(None);
     std::thread::spawn(move || {
@@ -303,15 +317,39 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
             .build()
             .into();
         let mut planner = ledger.restore(clock());
+        let mut warnings = Vec::new();
         while !tx.is_closed() {
             let start = Instant::now();
             let frame = observe(&agent, options.monitor_port);
             let now = clock();
+            // Keep the previous price through the last observed interval.
+            if frame.as_ref().ok().map(|f| f.sample.sequence) != planner.last.map(|t| t.0)
+                || planner.last.is_none()
+            {
+                options.tariff_milli_thb_kwh = *updates.borrow_and_update();
+            }
             let result = planner.tick(frame, options, now);
             if let Err(err) = runtime.block_on(ledger.save(&mut planner, result.as_ref().ok(), now))
             {
                 eprintln!("Shadow ledger commit failed: {err:#}");
                 return;
+            }
+            let current = match &result {
+                Err(err) => vec![err.to_string()],
+                Ok(v) => v
+                    .rows
+                    .iter()
+                    .filter(|r| matches!(r.health, Health::Hot | Health::Stale | Health::Unknown))
+                    .map(|r| format!("GPU {} · {:?}", r.index, r.health))
+                    .collect(),
+            };
+            if current != warnings {
+                if current.is_empty() {
+                    eprintln!("Shadow observations recovered");
+                } else {
+                    eprintln!("Shadow alert · {}", current.join(", "));
+                }
+                warnings = current;
             }
             let deadline = result.as_ref().map_or(now + 3000, |v| v.valid_until_ms);
             let data = serde_json::json!({
@@ -333,7 +371,48 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
     struct Page {
         before: Option<i64>,
     }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Tariff {
+        tariff_milli_thb_kwh: u32,
+    }
     let app = Router::new()
+        .route(
+            "/api/v1/shadow/reports",
+            get(move |headers: HeaderMap| async move {
+                if !api::local(&headers, "shadow") {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                ledger::reports(&reporting)
+                    .await
+                    .map(Json)
+                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+            }),
+        )
+        .route(
+            "/api/v1/shadow/tariff",
+            axum::routing::post(
+                move |headers: HeaderMap, Json(body): Json<Tariff>| async move {
+                    if !api::local(&headers, "shadow") {
+                        return Err(StatusCode::FORBIDDEN);
+                    }
+                    let value = body.tariff_milli_thb_kwh;
+                    if value > 1_000_000 {
+                        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+                    }
+                    let writer = settings.lock().await;
+                    sqlx::query("INSERT OR REPLACE INTO shadow_tariff VALUES(1,?)")
+                        .bind(i64::from(value))
+                        .execute(&*writer)
+                        .await
+                        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+                    prices
+                        .send(Some(value))
+                        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                    Ok(StatusCode::NO_CONTENT)
+                },
+            ),
+        )
         .route(
             "/api/v1/shadow/history",
             get(
@@ -409,7 +488,7 @@ mod tests {
     const OPTIONS: Options = Options {
         monitor_port: 8787,
         port: 8788,
-        tariff_milli_thb_kwh: 4300,
+        tariff_milli_thb_kwh: Some(4300),
         fee_bps: 0,
     };
     const T: u64 = 100_000_000;
@@ -584,6 +663,9 @@ mod tests {
             book.save(&mut p, Some(&v), ms).await?;
         }
         let before = book.summary();
+        let report = ledger::reports(&book.pool).await?;
+        assert_eq!(report["daily"]["1970-01-02"], before["total"]);
+        assert_eq!(report["monthly"]["1970-01"], before["total"]);
         let t = &before["total"];
         assert_eq!(t["gpu_ms"], 2000);
         // Two 100 W devices, 30 THB/day each, 1% fees and 4.30 THB/kWh.

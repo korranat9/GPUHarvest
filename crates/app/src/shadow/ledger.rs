@@ -23,9 +23,26 @@ struct Total {
     energy: u128,
 }
 
+const DAY: u64 = 86_400_000;
+const ICT: u64 = 7 * 3_600_000;
+
 impl Total {
+    fn merge(&mut self, other: &Total) -> Result<()> {
+        let elapsed = self
+            .gpu_ms
+            .checked_add(other.gpu_ms)
+            .context("runtime overflow")?;
+        self.accumulate(other, 1)?;
+        self.gpu_ms = elapsed;
+        Ok(())
+    }
+
     fn add(&mut self, rate: &Self, ms: u64) -> Result<()> {
         self.gpu_ms = self.gpu_ms.checked_add(ms).context("runtime overflow")?;
+        self.accumulate(rate, ms)
+    }
+
+    fn accumulate(&mut self, rate: &Self, ms: u64) -> Result<()> {
         let accumulate = |a: u128, b: u128| {
             b.checked_mul(ms.into())
                 .and_then(|v| a.checked_add(v))
@@ -71,6 +88,7 @@ pub(super) struct Ledger {
     anchor: Option<Anchor>,
     pub recent: VecDeque<Change>,
     restored: Option<u64>,
+    pending: BTreeMap<i64, Total>,
 }
 
 pub(super) async fn history(pool: &SqlitePool, before: i64) -> Result<Vec<(i64, Change)>> {
@@ -116,6 +134,12 @@ impl Ledger {
         let mut tx = pool.begin().await?;
         sqlx::query("CREATE TABLE IF NOT EXISTS shadow_state_v1 (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)").execute(&mut *tx).await?;
         sqlx::query("CREATE TABLE IF NOT EXISTS shadow_changes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)").execute(&mut *tx).await?;
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS shadow_days (day INTEGER PRIMARY KEY, body TEXT NOT NULL)",
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("CREATE TABLE IF NOT EXISTS shadow_tariff (id INTEGER PRIMARY KEY CHECK(id=1), price INTEGER NOT NULL CHECK(price BETWEEN 0 AND 1000000))").execute(&mut *tx).await?;
         let body: Option<String> =
             sqlx::query_scalar("SELECT body FROM shadow_state_v1 WHERE id=1")
                 .fetch_optional(&mut *tx)
@@ -152,6 +176,7 @@ impl Ledger {
             anchor: None,
             recent,
             restored,
+            pending: BTreeMap::new(),
         })
     }
 
@@ -213,6 +238,7 @@ impl Ledger {
                 for (id, rate) in prev.rates {
                     self.state.devices.entry(id).or_default().add(&rate, ms)?;
                     self.state.total.add(&rate, ms)?;
+                    split_days(&mut self.pending, prev.start, now, &rate)?;
                     changed = true;
                 }
             }
@@ -235,6 +261,7 @@ impl Ledger {
     ) -> Result<()> {
         let billed = self.accrue(view, now, !planner.changes.is_empty())?;
         if !billed
+            && self.pending.is_empty()
             && planner.changes.is_empty()
             && self.state.saved_ms != 0
             && self.state.running == planner.running
@@ -244,6 +271,24 @@ impl Ledger {
         self.state.running.clone_from(&planner.running);
         self.state.saved_ms = now;
         let mut tx = self.pool.begin().await?;
+        for (day, delta) in std::mem::take(&mut self.pending) {
+            let raw: Option<String> =
+                sqlx::query_scalar("SELECT body FROM shadow_days WHERE day=?")
+                    .bind(day)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            let mut total: Total = raw
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()?
+                .unwrap_or_default();
+            total.merge(&delta)?;
+            sqlx::query("INSERT OR REPLACE INTO shadow_days VALUES(?,?)")
+                .bind(day)
+                .bind(serde_json::to_string(&total)?)
+                .execute(&mut *tx)
+                .await?;
+        }
         for c in planner.changes.iter().rev() {
             sqlx::query("INSERT INTO shadow_changes(body) VALUES(?)")
                 .bind(serde_json::to_string(c)?)
@@ -271,5 +316,71 @@ impl Ledger {
             .map(|(id, t)| (*id, t.report()))
             .collect();
         serde_json::json!({"saved_ms":self.state.saved_ms,"restored_ms":self.restored,"total":self.state.total.report(),"devices":devices})
+    }
+}
+
+fn split_days(days: &mut BTreeMap<i64, Total>, start: u64, end: u64, rate: &Total) -> Result<()> {
+    let mut cursor = start.checked_add(ICT).context("invalid time")?;
+    let stop = end.checked_add(ICT).context("invalid time")?;
+    while cursor < stop {
+        let day = cursor / DAY;
+        let next = stop.min((day + 1).saturating_mul(DAY));
+        days.entry(day as i64)
+            .or_default()
+            .add(rate, next - cursor)?;
+        cursor = next;
+    }
+    Ok(())
+}
+
+pub(super) async fn reports(pool: &SqlitePool) -> Result<serde_json::Value> {
+    let rows = sqlx::query_as::<_, (String, String)>(
+        "SELECT date(day*86400,'unixepoch'),body FROM shadow_days ORDER BY day",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut daily = BTreeMap::new();
+    let mut monthly = BTreeMap::<String, Total>::new();
+    for (date, body) in rows {
+        let t: Total = serde_json::from_str(&body)?;
+        monthly.entry(date[..7].to_owned()).or_default().merge(&t)?;
+        daily.insert(date, t.report());
+    }
+    let monthly: BTreeMap<_, _> = monthly
+        .into_iter()
+        .map(|(month, t)| (month, t.report()))
+        .collect();
+    Ok(serde_json::json!({"daily":daily,"monthly":monthly,"timezone":"Asia/Bangkok"}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn splits_bangkok_midnight_and_rolls_up_months_after_reopen() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("reports.db");
+        let mut db = Ledger::open(&path, 8787).await?;
+        let boundary = 31 * DAY - ICT;
+        let rate = Total {
+            gross: 86400,
+            energy: 43200,
+            fees: 864,
+            watt_ms: 120,
+            ..Total::default()
+        };
+        split_days(&mut db.pending, boundary - 250, boundary + 750, &rate)?;
+        split_days(&mut db.pending, boundary + DAY, boundary + DAY + 250, &rate)?;
+        db.save(&mut Planner::default(), None, boundary + DAY + 250)
+            .await?;
+        drop(db);
+        let db = Ledger::open(&path, 8787).await?;
+        let data = reports(&db.pool).await?;
+        assert_eq!(data["daily"]["1970-01-31"]["gpu_ms"], 250);
+        assert_eq!(data["daily"]["1970-02-01"]["gpu_ms"], 750);
+        assert_eq!(data["monthly"]["1970-02"]["gpu_ms"], 1000);
+        assert_eq!(data["monthly"]["1970-02"]["gross_thb"], 0.001);
+        assert_eq!(data["monthly"]["1970-02"]["energy_thb"], 0.0005);
+        Ok(())
     }
 }
