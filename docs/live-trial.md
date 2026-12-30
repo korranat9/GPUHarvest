@@ -72,3 +72,21 @@ during rapid startup heating. The successful retry started after cooling to
 the original clients and limits matched, and memory returned to baseline.
 Neither short run recorded a new accepted share. Long-duration behavior,
 simultaneous mining and payout reconciliation remain unverified.
+
+A separate operator pause trial on the second card returned in 218 ms from
+request to CLI exit. Another invocation using the same isolated state directory
+refused to start. This tested process restart, not a host reboot.
+
+## Pool history
+
+Each successful dashboard check records the provider timestamp and filtered
+account data in the local shadow ledger. The UI shows the current observation
+and up to nine earlier checks after a fresh request. Multiple reads of the same
+timestamp produce one entry. Older timestamps are rejected, including after a
+restart. A SHA-256 digest of the configured address groups records. Protect
+the database as private account data. The CLI check does not write history.
+
+Check **Last share** and the provider timestamp before comparing an observation
+with a run. Pool counters can include unrelated workers and rolling windows.
+An unchanged payment count does not establish that a reward is due. Confirm
+payments in your own wallet before recording received funds.

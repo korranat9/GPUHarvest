@@ -682,7 +682,7 @@ $("poolCheck").onclick = async () => {
       return;
     }
     if (!res.ok) throw Error();
-    const { account: a } = await res.json();
+    const { account: a, history } = await res.json();
     const remaining = a.updatedAt + 300000 - Date.now();
     if (!(remaining > 0)) throw Error();
     note.textContent =
@@ -711,6 +711,29 @@ $("poolCheck").onclick = async () => {
       const row = line("div", "", "row");
       row.append(line("span", label), line("strong", value ?? "—"));
       panel.append(row);
+    }
+    const earlier = history.slice(1);
+    if (earlier.length) {
+      const details = document.createElement("details");
+      details.append(
+        line("summary", "Earlier pool checks · " + earlier.length),
+      );
+      for (const r of earlier) {
+        details.append(
+          line(
+            "p",
+            stamp(r.updatedAt) +
+              " · " +
+              r.sharesValid +
+              " valid shares · 24h reward " +
+              r["24hreward"] +
+              " · " +
+              r.paymentsTotal +
+              " payments",
+          ),
+        );
+      }
+      panel.append(details);
     }
     poolExpiry = setTimeout(() => {
       panel.replaceChildren();

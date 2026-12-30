@@ -29,8 +29,9 @@ This is a development preview. Each stage needs its own tests and review before 
 - [x] Summarize accepted and rejected share messages from private logs without storing raw text.
 - [x] Verify offline controller disconnect during CUDA initialization on two physical GPUs. Test persistent pause and restart refusal with an isolated worker.
 - [x] [Verify owner arrival during real hashing](live-trial.md) on two GPUs individually and read pool counters on demand.
-- [ ] Verify persistent operator pause during a hardware session and recovery without automatic live restart.
-- [ ] Verify explicit opt-in, emergency stop and owner reclaim on hardware. Compare client identities, memory and power limits before and after each run.
+- [x] Verify persistent operator pause during a hardware session and recovery without automatic live restart.
+- [x] Verify explicit opt-in, emergency stop and owner reclaim on hardware. Compare client identities, memory and power limits before and after each run.
+- [x] Keep separate, account-scoped pool snapshots in SQLite and show previous observations across dashboard restarts.
 - [ ] Reconcile accepted and rejected shares with pool records and measured energy before reporting realized income. Keep estimates separate.
 
 ## Current limits

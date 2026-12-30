@@ -428,6 +428,7 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
     let control = settings.clone();
     let (pause_tx, pause_rx) = tokio::sync::watch::channel(load_pause(&pool).await?);
     let reporting = pool.clone();
+    let accounts = pool.clone();
     let runtime = tokio::runtime::Handle::current();
     let (tx, rx) = tokio::sync::watch::channel(None);
     std::thread::spawn(move || {
@@ -541,7 +542,7 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
             ),
         )
         .merge(crate::pearl::routes())
-        .merge(crate::pool::routes())
+        .merge(crate::pool::routes(accounts))
         .route(
             "/api/v1/shadow/pearl",
             axum::routing::post(
