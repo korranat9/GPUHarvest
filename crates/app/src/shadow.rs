@@ -1,5 +1,6 @@
 //! Read-only observation and persistent simulated assignments. No executor.
 mod ledger;
+mod settings;
 use crate::{
     api,
     market::{Inputs, Quote},
@@ -16,6 +17,7 @@ use gpuharvest_core::{
     economics::{Decision, Fixture, Profile, Scenario},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use settings::Settings;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -77,6 +79,7 @@ fn observe(agent: &ureq::Agent, port: u16) -> Result<Frame> {
 
 #[derive(Serialize)]
 struct Row {
+    restriction: Option<&'static str>,
     index: u32,
     health: Health,
     decision: Decision,
@@ -100,6 +103,7 @@ struct Change {
 }
 #[derive(Default)]
 struct Planner {
+    settings: Settings,
     running: BTreeMap<u32, (String, u64)>,
     last: Option<(u64, u64)>,
     changes: VecDeque<Change>,
@@ -185,7 +189,13 @@ impl Planner {
         }
         let mut rows = Vec::new();
         for (id, health) in inventory {
-            let choices = profiles.remove(&id).unwrap_or_default();
+            let mut choices = profiles.remove(&id).unwrap_or_default();
+            let restriction = if health == Health::Ready {
+                self.settings
+                    .restrict(id, sample.sampled_at_ms, tariff_milli_thb_kwh, &mut choices)
+            } else {
+                None
+            };
             let active = self
                 .running
                 .get(&id)
@@ -207,11 +217,12 @@ impl Planner {
                 tariff_milli_thb_kwh,
                 quote_age_s: now.saturating_sub(quote.nicehash_date_s.min(quote.bitkub_date_s))
                     as u32,
-                paused: false,
+                paused: restriction.is_some(),
             }
             .evaluate()
             .map_err(anyhow::Error::msg)?;
             rows.push(Row {
+                restriction,
                 index: id,
                 health,
                 selected_w: decisions[0]
@@ -239,7 +250,12 @@ impl Planner {
             self.last = Some((view.sequence, view.sampled_at_ms));
             for row in &view.rows {
                 let id = row.index;
-                reasons.insert(id, format!("{:?} / {:?}", row.health, row.decision.outcome));
+                reasons.insert(
+                    id,
+                    row.restriction.map(str::to_owned).unwrap_or_else(|| {
+                        format!("{:?} / {:?}", row.health, row.decision.outcome)
+                    }),
+                );
                 if let Some(name) = &row.decision.selected {
                     let since = self
                         .running
@@ -304,8 +320,12 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
             .or(saved.map(|v| v as u32))
             .unwrap_or(4300),
     );
-    let (prices, mut updates) = tokio::sync::watch::channel(options.tariff_milli_thb_kwh);
+    let initial = Settings::load(&pool, options.tariff_milli_thb_kwh.unwrap_or(4300)).await?;
+    let (prices, mut updates) = tokio::sync::watch::channel(initial);
+    let read_rules = prices.clone();
+    let save_rules = prices.clone();
     let settings = std::sync::Arc::new(tokio::sync::Mutex::new(pool.clone()));
+    let editing = settings.clone();
     let reporting = pool.clone();
     let runtime = tokio::runtime::Handle::current();
     let (tx, rx) = tokio::sync::watch::channel(None);
@@ -326,8 +346,10 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
             if frame.as_ref().ok().map(|f| f.sample.sequence) != planner.last.map(|t| t.0)
                 || planner.last.is_none()
             {
-                options.tariff_milli_thb_kwh = *updates.borrow_and_update();
+                planner.settings = updates.borrow_and_update().clone();
             }
+            let observed = frame.as_ref().map_or(now, |f| f.sample.sampled_at_ms);
+            options.tariff_milli_thb_kwh = Some(planner.settings.price(observed));
             let result = planner.tick(frame, options, now);
             if let Err(err) = runtime.block_on(ledger.save(&mut planner, result.as_ref().ok(), now))
             {
@@ -354,6 +376,7 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
             let deadline = result.as_ref().map_or(now + 3000, |v| v.valid_until_ms);
             let data = serde_json::json!({
                 "mode":"simulation",
+                "peak":planner.settings.is_peak(observed),
                 "tariff_milli_thb_kwh":options.tariff_milli_thb_kwh,
                 "fee_bps":options.fee_bps,
                 "view":result.as_ref().ok(),
@@ -378,6 +401,41 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
     }
     let app = Router::new()
         .route(
+            "/settings",
+            get(async || axum::response::Html(include_str!("../web/settings.html"))),
+        )
+        .route(
+            "/settings.js",
+            get(async || {
+                (
+                    [(axum::http::header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../web/settings.js"),
+                )
+            }),
+        )
+        .route(
+            "/api/v1/shadow/settings",
+            get(move |headers: HeaderMap| async move {
+                if !api::local(&headers, "shadow") {
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                Ok(Json(read_rules.borrow().clone()))
+            })
+            .post(
+                move |headers: HeaderMap, Json(rules): Json<Settings>| async move {
+                    if !api::local(&headers, "shadow") {
+                        return Err(StatusCode::FORBIDDEN);
+                    }
+                    let writer = editing.lock().await;
+                    rules.save(&writer).await?;
+                    save_rules
+                        .send(rules)
+                        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                    Ok(StatusCode::NO_CONTENT)
+                },
+            ),
+        )
+        .route(
             "/api/v1/shadow/reports",
             get(move |headers: HeaderMap| async move {
                 if !api::local(&headers, "shadow") {
@@ -401,13 +459,11 @@ pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
                         return Err(StatusCode::UNPROCESSABLE_ENTITY);
                     }
                     let writer = settings.lock().await;
-                    sqlx::query("INSERT OR REPLACE INTO shadow_tariff VALUES(1,?)")
-                        .bind(i64::from(value))
-                        .execute(&*writer)
-                        .await
-                        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+                    let mut rules = prices.borrow().clone();
+                    rules.flat = value;
+                    rules.save(&writer).await?;
                     prices
-                        .send(Some(value))
+                        .send(rules)
                         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
                     Ok(StatusCode::NO_CONTENT)
                 },
@@ -738,5 +794,31 @@ mod tests {
         assert_eq!(ledger::history(&book.pool, i64::MAX).await?[0].0, 40);
         assert!(book.restore(ms).running.is_empty());
         Ok(())
+    }
+
+    #[test]
+    fn schedule_preempts_dwell_and_reopens_only_for_eligible_devices() {
+        let mut p = Planner::default();
+        let mut rules = serde_json::to_value(Settings::default()).unwrap();
+        rules["schedule"] = serde_json::json!({"enabled":true,"days": [true,true,true,true,true,true,true],"start":646,"end":647});
+        rules["devices"] = serde_json::json!({"1":{"enabled":false,"minimum_net":0,"max_w":0,"off_peak_only":false}});
+        p.settings = serde_json::from_value(rules).unwrap();
+        let boundary = 100_020_000;
+        p.tick(Ok(frame(boundary - 1000)), OPTIONS, boundary - 1000)
+            .unwrap();
+        assert!(p.running.contains_key(&0));
+        assert!(!p.running.contains_key(&1));
+        p.tick(Ok(frame(boundary)), OPTIONS, boundary).unwrap();
+        assert!(p.running.is_empty());
+        assert_eq!(p.changes[0].reason, "Outside schedule");
+        let start = boundary + 86_400_000 - 60_000;
+        let mut f = frame(start);
+        for report in &mut f.reports {
+            report.measured_s = start / 1000;
+        }
+        p.last = None;
+        p.tick(Ok(f), OPTIONS, start).unwrap();
+        assert!(p.running.contains_key(&0));
+        assert!(!p.running.contains_key(&1));
     }
 }

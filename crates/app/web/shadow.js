@@ -17,10 +17,11 @@ function line(tag, text, css = "") {
   n.className = css;
   return n;
 }
-function card({ health, decision: d }) {
+function card({ restriction, health, decision: d }) {
   const el = document.createElement("article");
   const reason =
     labels[health] ||
+    restriction ||
     (d.estimates.length ? labels[d.outcome] : "No matching benchmark");
   el.append(
     line("small", "GPU " + d.device + " · " + health),
@@ -170,15 +171,11 @@ async function poll() {
       view: v,
       error,
       changes,
+      peak,
       ledger,
       tariff_milli_thb_kwh: tariff,
       fee_bps: fee,
     } = await res.json();
-    if (!$("price").dataset.loaded) {
-      $("price").value = tariff / 1000;
-      $("price").dataset.loaded = "true";
-      $("save").disabled = false;
-    }
     renderLedger(ledger);
     if (!browsing) renderChanges(changes);
     clearTimeout(expiry);
@@ -202,6 +199,7 @@ async function poll() {
       time(v.sampled_at_ms);
     $("devices").replaceChildren(...v.rows.map(card));
     $("inputs").textContent =
+      (peak ? "Peak · " : "Base · ") +
       (tariff / 1000).toFixed(3) +
       " THB/kWh · " +
       fee / 100 +
@@ -257,27 +255,6 @@ $("notify").onclick = async () => {
   }
 };
 const headers = { "X-GPUHarvest": "shadow" };
-$("save").onclick = async () => {
-  if (!$("price").reportValidity()) return;
-  $("save").disabled = true;
-  const value = Math.round($("price").valueAsNumber * 1000);
-  try {
-    const res = await fetch("/api/v1/shadow/tariff", {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({ tariff_milli_thb_kwh: value }),
-      signal: AbortSignal.timeout(4000),
-    });
-    if (!res.ok) throw Error();
-    $("feedback").textContent =
-      "Saved " + (value / 1000).toFixed(3) + " THB/kWh for the next sample.";
-  } catch {
-    $("feedback").textContent = "Save unconfirmed. Check the active tariff.";
-  } finally {
-    $("save").disabled = false;
-  }
-};
-
 let reports = { daily: {}, monthly: {} },
   period = "daily",
   limit = 7;

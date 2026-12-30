@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GPUHarvest · Settings</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/shadow.css" />
+    <script defer src="/settings.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <strong
+          ><svg width="30" height="32" viewBox="0 0 30 32" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M1 9 14 2v7L1 16zm0 11 13-7v7L1 27zm16-7 12-7v7l-12 7zm0 11 12-7v7l-12 7z"
+            /></svg
+          >GPUHarvest</strong
+        ><span class="badge">Simulation only</span>
+        <a class="navlink" href="/">Dashboard</a>
+      </nav>
+    </header>
+
+    <main id="settings">
+      <div class="heading">
+        <div>
+          <small>Simulation only · Bangkok time (UTC+7)</small>
+          <h1>Settings</h1>
+        </div>
+      </div>
+      <form id="rules">
+        <section class="player">
+          <small>01 · Weekly schedule</small>
+          <h2>Operating hours</h2>
+          <p>
+            When disabled, any time is eligible. Overnight hours belong to the
+            selected start day. Equal times mean 24 hours.
+          </p>
+          <div id="schedule"></div>
+        </section>
+        <section class="player">
+          <small>02 · Electricity</small>
+          <h2>Time-of-use pricing</h2>
+          <p>
+            Use your own rates and weekly peak hours. The base price applies
+            outside peak hours and when TOU is off. Holidays follow their usual
+            weekday.
+          </p>
+          <div class="fields" id="rates"></div>
+          <div id="peak"></div>
+        </section>
+        <section class="player">
+          <small>03 · Device policies</small>
+          <h2>GPU limits</h2>
+          <p>
+            Zero means no additional limit. Watts filter measured profiles only.
+            Existing work and unsafe conditions always block assignments.
+          </p>
+          <div id="devicesForm"></div>
+        </section>
+        <div class="savebar">
+          <button type="submit" id="save" disabled>Save settings</button
+          ><span role="status" id="feedback">Loading…</span>
+        </div>
+      </form>
+    </main>
+  </body>
+</html>

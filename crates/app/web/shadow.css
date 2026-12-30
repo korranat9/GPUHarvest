@@ -101,3 +101,78 @@ button[aria-pressed="true"] {
 #report-error:empty {
   display: none;
 }
+.navlink {
+  color: var(--green);
+  font-weight: 600;
+  font-size: 14px;
+  margin-right: 12px;
+}
+nav .navlink {
+  margin-left: auto;
+  margin-right: 0;
+}
+#settings {
+  max-width: 860px;
+}
+.fields,
+.days,
+.savebar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+#settings label {
+  font-size: 14px;
+  margin: 6px 0;
+  width: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+#settings label:has(input[type="checkbox"]) {
+  flex-direction: row;
+  align-items: center;
+  cursor: pointer;
+}
+#settings input {
+  width: 160px;
+  margin: 0;
+  accent-color: var(--green);
+}
+#settings input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+}
+.days label {
+  background: #eef6f2;
+  padding: 8px;
+  border-radius: 6px;
+}
+#settings fieldset {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 14px 0;
+  min-width: 0;
+}
+#settings legend {
+  font-weight: 650;
+}
+.savebar {
+  position: sticky;
+  bottom: 0;
+  padding: 14px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 30px;
+}
+#save {
+  background: var(--green);
+  color: white;
+}
+@media (max-width: 420px) {
+  nav .badge {
+    display: none;
+  }
+}

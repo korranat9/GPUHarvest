@@ -101,7 +101,7 @@ Run the scheduler on the same host or use a [local SSH forward](monitoring.md) t
 gpuharvest shadow --monitor-port 8787 --port 8788 --tariff-milli-thb-kwh 4300 --fee-bps 0
 ```
 
-Open [GPU assignments](http://127.0.0.1:8788). The worker runs with the browser closed. Stop it with Ctrl+C. The [shadow ledger](#history-and-recovery) persists across restarts. The Market page's form only affects that page. Use **Save tariff** on GPU assignments to change the simulated electricity price.
+Open [GPU assignments](http://127.0.0.1:8788). The worker runs with the browser closed. Stop it with Ctrl+C. The [shadow ledger](#history-and-recovery) persists across restarts. The Market page's form only affects that page. Open [Settings](#schedules-and-device-policies) to change pricing and eligibility.
 
 - Every half second the worker reads the monitor's cached reports, quotes and telemetry over loopback. It never starts a miner, sends commands, reserves hardware or changes another process. A release ends a simulated assignment.
 - Only a ready card with zero processes can take the highest positive estimated daily margin. A resident graphics or compute context protects the card even at zero utilization. A missing profile leaves that device idle.
@@ -143,8 +143,18 @@ On **GPU assignments**, choose **Daily** or **Monthly**. The chart shows gross s
 
 Reporting uses Bangkok time (UTC+7). Intervals crossing midnight are split at the boundary. Daily totals commit with the matching ledger update. Months aggregate those daily amounts before display rounding. Periods without assigned runtime are omitted. Existing lifetime totals remain intact on upgrade. Earlier checkpoints lack the interval data needed to reconstruct historical daily earnings.
 
-**Save tariff** accepts 0 through 1,000 THB/kWh in increments of 0.001. The next fresh sample applies the new price going forward. The ledger remembers the dashboard setting. An explicit CLI tariff overrides it for that launch until another dashboard edit. With neither setting, the example tariff is 4.30 THB/kWh.
+The Settings price fields accept 0 through 1,000 THB/kWh in increments of 0.001. The next fresh sample applies the new price going forward. The ledger remembers the dashboard setting. An explicit CLI tariff overrides it for that launch until another dashboard edit. With neither setting, the example tariff is 4.30 THB/kWh.
 
 The worker logs changes in thermal or telemetry warnings and input failures to standard error. The open dashboard also warns on loss of connection and expired observations. Normal external activity simply protects the card. Select **Enable browser alerts** to request desktop notifications for new warnings while the page remains open. Permission, browser support and operating system settings affect delivery. No external notification service is used.
 
-Local API clients must send `X-GPUHarvest: shadow`. Read `GET /api/v1/shadow/reports` for both granularities. To save a tariff, send JSON such as `{"tariff_milli_thb_kwh":4300}` to `POST /api/v1/shadow/tariff`. Use a trusted local machine because this header does not authenticate local processes.
+Local API clients must send `X-GPUHarvest: shadow`. Read `GET /api/v1/shadow/reports` for both granularities. To save the base tariff, send JSON such as `{"tariff_milli_thb_kwh":4300}` to `POST /api/v1/shadow/tariff`. Use a trusted local machine because this header does not authenticate local processes.
+
+## Schedules and device policies
+
+Open [Settings](http://127.0.0.1:8788/settings) on the shadow dashboard. Both weekly windows are disabled initially. Save the form to apply all changes together on the next fresh sample. The worker continues evaluating rules with the browser closed while the worker and monitor are running. No hardware settings change.
+
+- **Operating hours** allows one recurring time range on selected days. Use Bangkok time (UTC+7). Start is inclusive and end is exclusive. Monday 22:00 to 06:00 includes Tuesday before 06:00. Equal times allow 24 hours from each selected start. Outside the window, simulated work stops even during minimum dwell.
+- **Time-of-use pricing** uses the same day and time rules independently. Supply your own peak and base prices. The example window has no utility calendar. Holidays follow the weekly rule. The base applies whenever peak pricing is disabled or outside the peak window. The active price drives the current 24-hour projection and subsequent observed ledger intervals. It does not forecast a blended day.
+- **GPU limits** uses monitor indices. Disable a card, exclude peak periods, cap benchmark watts or set a minimum daily net estimate. Zero removes the corresponding numeric filter. Unconfigured GPUs follow global rules. Hardware health, resident processes and fresh inputs remain mandatory. Recheck policy mappings if the inventory changes.
+
+The ledger stores the last saved settings. An explicit CLI tariff overrides only the base for that session. The legacy tariff route edits only the base. Use `GET /api/v1/shadow/settings` to read the full configuration and `POST` the entire edited JSON document with the same shadow header. Window days run Monday through Sunday, times are minutes from midnight, and prices and minimum net values use thousandths of a baht.
