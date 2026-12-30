@@ -11,6 +11,7 @@ Use [GitHub private vulnerability reporting](https://github.com/korranat9/GPUHar
 - Run as an unprivileged user. Keep the loopback viewer local. Do not expose it through a public proxy.
 - The optional API uses one bearer credential for all simulation actions. Stop the server and change the token to rotate it. The browser viewer never needs the credential.
 - Treat scenario files and SQLite journals as trusted local inputs. Use short fixtures. Resource consumption grows with history.
+- Keep the shadow ledger and its SQLite and lock files in a private local directory. The loopback shadow API exposes simulated financial estimates and assignment history to local clients. Never share a ledger across unrelated monitors.
 - Point `shadow` only at a trusted loopback GPUHarvest monitor or SSH tunnel. A local peer can falsify observations and decisions. Reports are matched by device index and cannot authenticate a physical GPU. The scheduler has no executor.
 - The Linux monitor exposes aggregate GPU metrics to local clients. Its loopback Host and custom header checks do not authenticate local processes. Use only on trusted hosts. The monitor has no control routes and never serves raw process IDs or UUIDs.
 - The Linux diagnostic invokes a fixed system utility and prints hardware identifiers. Redact output before sharing. It is unavailable through HTTP.

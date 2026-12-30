@@ -1,4 +1,5 @@
-//! Read-only observation and volatile, simulated assignments. No executor.
+//! Read-only observation and persistent simulated assignments. No executor.
+mod ledger;
 use crate::{
     api,
     market::{Inputs, Quote},
@@ -79,6 +80,7 @@ struct Row {
     index: u32,
     health: Health,
     decision: Decision,
+    selected_w: Option<u16>,
 }
 #[derive(Serialize)]
 struct View {
@@ -88,7 +90,7 @@ struct View {
     quote: Quote,
     rows: Vec<Row>,
 }
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 struct Change {
     at_ms: u64,
     device: u32,
@@ -194,6 +196,11 @@ impl Planner {
                 dwell_s: active.map_or(0, |a| (ms.saturating_sub(a.1) / 1000).min(600) as u32),
                 profiles: choices,
             };
+            let power: BTreeMap<_, _> = device
+                .profiles
+                .iter()
+                .map(|p| (p.name.clone(), p.incremental_w))
+                .collect();
             let mut decisions = Scenario {
                 devices: vec![device],
                 tariff_milli_thb_kwh,
@@ -206,6 +213,10 @@ impl Planner {
             rows.push(Row {
                 index: id,
                 health,
+                selected_w: decisions[0]
+                    .selected
+                    .as_ref()
+                    .and_then(|n| power.get(n).copied()),
                 decision: decisions.remove(0),
             });
         }
@@ -260,7 +271,6 @@ impl Planner {
                     to,
                     reason,
                 });
-                self.changes.truncate(32);
             }
         }
         self.running = next;
@@ -275,12 +285,15 @@ fn clock() -> u64 {
         .as_millis() as u64
 }
 
-pub async fn serve(options: Options) -> Result<()> {
+pub async fn serve(options: Options, path: &std::path::Path) -> Result<()> {
     ensure!(
         options.port != options.monitor_port,
         "choose a separate dashboard port"
     );
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", options.port)).await?;
+    let mut ledger = ledger::Ledger::open(path, options.monitor_port).await?;
+    let pool = ledger.pool.clone();
+    let runtime = tokio::runtime::Handle::current();
     let (tx, rx) = tokio::sync::watch::channel(None);
     std::thread::spawn(move || {
         let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -289,12 +302,17 @@ pub async fn serve(options: Options) -> Result<()> {
             .timeout_global(Some(Duration::from_millis(600)))
             .build()
             .into();
-        let mut planner = Planner::default();
+        let mut planner = ledger.restore(clock());
         while !tx.is_closed() {
             let start = Instant::now();
             let frame = observe(&agent, options.monitor_port);
             let now = clock();
             let result = planner.tick(frame, options, now);
+            if let Err(err) = runtime.block_on(ledger.save(&mut planner, result.as_ref().ok(), now))
+            {
+                eprintln!("Shadow ledger commit failed: {err:#}");
+                return;
+            }
             let deadline = result.as_ref().map_or(now + 3000, |v| v.valid_until_ms);
             let data = serde_json::json!({
                 "mode":"simulation",
@@ -302,7 +320,8 @@ pub async fn serve(options: Options) -> Result<()> {
                 "fee_bps":options.fee_bps,
                 "view":result.as_ref().ok(),
                 "error":result.as_ref().err().map(ToString::to_string),
-                "changes":planner.changes
+                "changes":ledger.recent,
+                "ledger":ledger.summary()
             });
             if tx.send(Some((start, deadline, data))).is_err() {
                 break;
@@ -310,7 +329,26 @@ pub async fn serve(options: Options) -> Result<()> {
             std::thread::sleep(Duration::from_millis(500).saturating_sub(start.elapsed()));
         }
     });
+    #[derive(Deserialize)]
+    struct Page {
+        before: Option<i64>,
+    }
     let app = Router::new()
+        .route(
+            "/api/v1/shadow/history",
+            get(
+                move |headers: HeaderMap,
+                      axum::extract::Query(page): axum::extract::Query<Page>| async move {
+                    if !api::local(&headers, "shadow") {
+                        return Err(StatusCode::FORBIDDEN);
+                    }
+                    let rows = ledger::history(&pool, page.before.unwrap_or(i64::MAX))
+                        .await
+                        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+                    Ok(Json(rows))
+                },
+            ),
+        )
         .route(
             "/",
             get(async || axum::response::Html(include_str!("../web/shadow.html"))),
@@ -321,6 +359,15 @@ pub async fn serve(options: Options) -> Result<()> {
                 (
                     [(axum::http::header::CONTENT_TYPE, "text/css")],
                     include_str!("../web/style.css"),
+                )
+            }),
+        )
+        .route(
+            "/shadow.css",
+            get(async || {
+                (
+                    [(axum::http::header::CONTENT_TYPE, "text/css")],
+                    include_str!("../web/shadow.css"),
                 )
             }),
         )
@@ -515,5 +562,99 @@ mod tests {
             p.tick(Ok(frame(T + 2000)), OPTIONS, T + 2000).unwrap();
             assert_eq!(p.running[&0].1, T + 2000);
         }
+    }
+
+    #[tokio::test]
+    async fn restores_history_and_dwell_but_never_bills_downtime() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("shadow.db");
+        let options = Options {
+            fee_bps: 100,
+            ..OPTIONS
+        };
+        let mut book = ledger::Ledger::open(&path, options.monitor_port).await?;
+        assert!(
+            ledger::Ledger::open(&path, options.monitor_port)
+                .await
+                .is_err()
+        );
+        let mut p = book.restore(T);
+        for ms in [T, T, T + 1000] {
+            let v = p.tick(Ok(frame(ms)), options, ms)?;
+            book.save(&mut p, Some(&v), ms).await?;
+        }
+        let before = book.summary();
+        let t = &before["total"];
+        assert_eq!(t["gpu_ms"], 2000);
+        // Two 100 W devices, 30 THB/day each, 1% fees and 4.30 THB/kWh.
+        for (key, value) in [
+            ("kwh", 0.2 / 3600.0),
+            ("gross_thb", 60.0 / 86400.0),
+            ("fees_thb", 0.6 / 86400.0),
+            ("energy_thb", 20.64 / 86400.0),
+            ("net_thb", 38.76 / 86400.0),
+        ] {
+            assert!((t[key].as_f64().unwrap() - value).abs() < 1e-12);
+        }
+        drop(book);
+        assert!(ledger::Ledger::open(&path, 9999).await.is_err());
+        let mut book = ledger::Ledger::open(&path, options.monitor_port).await?;
+        let now = T + 3_600_000;
+        let mut p = book.restore(now);
+        let mut f = frame(now);
+        f.sample.devices[0].health = Health::External;
+        f.quote.femto_btc_per_gh_day.insert(Etchash, 50_000_000_000);
+        let v = p.tick(Ok(f), options, now)?;
+        book.save(&mut p, Some(&v), now).await?;
+        assert_eq!(book.recent.len(), 3);
+        assert_eq!(book.summary()["total"], *t);
+        assert!(!p.running.contains_key(&0));
+        assert_eq!(v.rows[1].decision.outcome, Outcome::MinimumDwell);
+        assert_eq!(p.running[&1].1, now - 1000);
+        let error = p.tick(Err(anyhow::anyhow!("lost")), options, now + 1000);
+        book.save(&mut p, error.as_ref().ok(), now + 1000).await?;
+        let v = p.tick(Ok(frame(now + 2000)), options, now + 2000)?;
+        book.save(&mut p, Some(&v), now + 2000).await?;
+        assert_eq!(book.summary()["total"], *t);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn durable_history_pages_and_atomic_failure() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("shadow.db");
+        let mut book = ledger::Ledger::open(&path, OPTIONS.monitor_port).await?;
+        let mut planner = Planner::default();
+        for i in 0..20 {
+            let ms = T + i * 1000;
+            let mut f = frame(ms);
+            if i % 2 == 1 {
+                for d in &mut f.sample.devices {
+                    d.health = Health::External;
+                }
+            }
+            let v = planner.tick(Ok(f), OPTIONS, ms)?;
+            book.save(&mut planner, Some(&v), ms).await?;
+        }
+        assert_eq!(book.recent.len(), 32);
+        let first = ledger::history(&book.pool, i64::MAX).await?;
+        assert_eq!(first.len(), 32);
+        assert_eq!(
+            ledger::history(&book.pool, first.last().unwrap().0)
+                .await?
+                .len(),
+            8
+        );
+        let before = book.summary();
+        sqlx::query("CREATE TRIGGER reject_update BEFORE UPDATE ON shadow_state_v1 BEGIN SELECT RAISE(ABORT,'failed'); END").execute(&book.pool).await?;
+        let ms = T + 20000;
+        let v = planner.tick(Ok(frame(ms)), OPTIONS, ms)?;
+        assert!(book.save(&mut planner, Some(&v), ms).await.is_err());
+        drop(book);
+        let book = ledger::Ledger::open(&path, OPTIONS.monitor_port).await?;
+        assert_eq!(book.summary()["total"], before["total"]);
+        assert_eq!(ledger::history(&book.pool, i64::MAX).await?[0].0, 40);
+        assert!(book.restore(ms).running.is_empty());
+        Ok(())
     }
 }

@@ -44,6 +44,118 @@ function hold(reason) {
   $("inputs").textContent = "Waiting for fresh telemetry, reports and prices.";
   $("time").textContent = "";
 }
+const stamp = (ms) => new Date(ms).toLocaleString("en-GB");
+function metrics(t) {
+  const box = line("div", "", "metrics");
+  for (const [name, value] of [
+    ["Revenue", t.gross_thb],
+    ["Fees", t.fees_thb],
+    ["Electricity", t.energy_thb],
+    ["Net", t.net_thb],
+  ]) {
+    const item = line("div", "");
+    item.append(
+      line("small", name + " · THB"),
+      line("strong", value.toFixed(6)),
+    );
+    box.append(item);
+  }
+  return box;
+}
+function runtime(t) {
+  return (
+    (t.gpu_ms / 3600000).toFixed(5) +
+    " GPU-hours · " +
+    t.kwh.toFixed(6) +
+    " kWh"
+  );
+}
+function renderLedger(data) {
+  $("checkpoint").textContent =
+    "Saved " +
+    stamp(data.saved_ms) +
+    (data.restored_ms
+      ? " · Restored from " + stamp(data.restored_ms)
+      : " · New ledger");
+  $("totals").replaceChildren(metrics(data.total));
+  $("runtime").textContent = runtime(data.total);
+  const expanded = new Set(
+    [...$("breakdown").querySelectorAll("details[open]")].map((d) => d.id),
+  );
+  $("breakdown").replaceChildren(
+    ...Object.entries(data.devices).map(([id, t]) => {
+      const detail = line("details", "");
+      detail.id = "device-" + id;
+      detail.open = expanded.has(detail.id);
+      detail.append(
+        line("summary", "GPU " + id + " · " + runtime(t)),
+        metrics(t),
+      );
+      return detail;
+    }),
+  );
+}
+function renderChanges(changes) {
+  $("changes").replaceChildren(
+    ...(changes.length
+      ? changes.map((c) =>
+          line(
+            "p",
+            stamp(c.at_ms) +
+              " · GPU " +
+              c.device +
+              " · " +
+              (c.from || "Idle") +
+              " → " +
+              (c.to || "Idle") +
+              " · " +
+              c.reason,
+          ),
+        )
+      : [line("p", "No simulated starts, switches or releases yet.")]),
+  );
+}
+let browsing = false,
+  before;
+$("archive").onclick = async () => {
+  $("archive").disabled = true;
+  $("latest").disabled = true;
+  try {
+    const res = await fetch(
+      "/api/v1/shadow/history" + (before ? "?before=" + before : ""),
+      {
+        headers: { "X-GPUHarvest": "shadow" },
+        signal: AbortSignal.timeout(3000),
+      },
+    );
+    if (!res.ok) throw Error();
+    const page = await res.json();
+    if (page.length) {
+      browsing = true;
+      before = page.at(-1)[0];
+      renderChanges(page.map((pair) => pair[1]));
+      $("latest").hidden = false;
+      $("archive").textContent = "Older";
+    }
+    $("archive").hidden = browsing && page.length < 32;
+    $("page-status").textContent =
+      page.length < 32 ? "End of history" : "Saved transitions";
+  } catch {
+    $("page-status").textContent = "History unavailable";
+  } finally {
+    $("archive").disabled = false;
+    $("latest").disabled = false;
+  }
+};
+$("latest").onclick = () => {
+  browsing = false;
+  before = undefined;
+  $("archive").hidden = false;
+  $("archive").textContent = "Browse history";
+  $("latest").hidden = true;
+  $("page-status").textContent = "";
+  $("changes").replaceChildren();
+};
 let expiry;
 async function poll() {
   try {
@@ -57,27 +169,12 @@ async function poll() {
       view: v,
       error,
       changes,
+      ledger,
       tariff_milli_thb_kwh: tariff,
       fee_bps: fee,
     } = await res.json();
-    $("changes").replaceChildren(
-      ...(changes.length
-        ? changes.map((c) =>
-            line(
-              "p",
-              time(c.at_ms) +
-                " · GPU " +
-                c.device +
-                " · " +
-                (c.from || "Idle") +
-                " → " +
-                (c.to || "Idle") +
-                " · " +
-                c.reason,
-            ),
-          )
-        : [line("p", "No simulated starts, switches or releases yet.")]),
-    );
+    renderLedger(ledger);
+    if (!browsing) renderChanges(changes);
     clearTimeout(expiry);
     if (!v) return hold(error);
     const remaining = v.valid_until_ms - Date.now();

@@ -13,10 +13,11 @@ This is a development preview. Each stage needs its own tests and review before 
 | [Linux preview package](linux.md) · experimental | First-run checks, offline simulation and optional user monitor | Build and extract a Debian package, smoke-test the binary and validate the user unit. |
 | [Market and miner measurements](market.md) · experimental | NiceHash and Bitkub feeds, Rigel observation, isolated offline lolMiner benchmark | Two algorithms measured on two NVIDIA cards. Test stale quotes, protected clients, fee arithmetic and loopback schema handling. |
 | [Shadow scheduler](market.md#shadow-scheduler) · experimental | Simulated assignments from a live monitor, market rates and measured profiles | Test per-device owner reclaim, recovery, switching thresholds, missing samples and quote expiry. |
+| [Shadow ledger](market.md#history-and-recovery) · experimental | SQLite assignment history, per-device estimates and recovery | Test process loss, atomic rollback, owner activity on restart and exclusion of downtime. |
 | Opt-in automation · deferred | Explicit approvals, process supervision, thermal limits, measured costs and background job selection | Validate stop, restart, opt-out and loss of telemetry on approved hardware. Publish methods and limitations. |
 | Owner integrations | Inference, media and gaming lifecycle, Windows pilot | Exercise cancellation, simultaneous clients and measured handoff latency. |
 | Energy and extensions | Tariffs, solar and battery policies, versioned adapters | Replay failure cases before enabling decisions from external inputs. |
 
 ## Current limits
 
-Simulation uses exclusive leases and manual time. The Linux NVML viewer is read-only. Mining lab uses synthetic profiles. The separate market page can price real measurements. Pool adapters, unattended workload supervision, payout accounting, automatic recovery, tuning and automated service installation remain deferred. Shadow decisions never reach hardware or change the scenario journal.
+Simulation uses exclusive leases and manual time. The Linux NVML viewer is read-only. Mining lab uses synthetic profiles. The separate market page can price real measurements. Pool adapters, unattended workload supervision, payout accounting, live workload recovery, tuning and automated service installation remain deferred. Shadow decisions never reach hardware or change the scenario journal.

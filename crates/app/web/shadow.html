@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>GPUHarvest · Shadow scheduler</title>
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/shadow.css" />
     <script defer src="/shadow.js"></script>
   </head>
   <body>
@@ -30,15 +31,32 @@
       <p role="status" id="summary">Waiting for the monitor…</p>
       <section id="devices" aria-label="Simulated assignments"></section>
       <section class="player">
+        <small>All time · Simulation only</small>
+        <h2>Accumulated estimates</h2>
+        <p id="checkpoint"></p>
+        <div id="totals"></div>
+        <div id="runtime"></div>
+        <div id="breakdown"></div>
+        <p>
+          Only simulated assignments count. Electricity uses benchmark board
+          power. Idle time and downtime are excluded.
+        </p>
+      </section>
+      <section class="player">
         <small>NiceHash · Bitkub</small>
         <h2>Decision inputs</h2>
         <p id="inputs"></p>
         <div id="time"></div>
       </section>
       <section class="player">
-        <small>Last 32 transitions</small>
+        <small>SQLite · Newest first</small>
         <h2>Assignment history</h2>
         <div id="changes"></div>
+        <div class="buttons">
+          <button id="archive">Browse history</button
+          ><button id="latest" hidden>Back to live</button>
+        </div>
+        <p id="page-status" role="status"></p>
       </section>
       <footer>
         Read-only monitor · Simulated mining · No hardware control

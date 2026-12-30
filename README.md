@@ -15,7 +15,7 @@ GPUHarvest is a Rust development preview. Monitor real NVIDIA GPUs on Linux and 
 | --- | --- |
 | `cargo run --locked -- serve --market` | Compare measured or simulated performance with public NiceHash and Bitkub quotes on the [Market page](http://127.0.0.1:8787/market). |
 | `cargo run --locked -- setup` | Check Linux GPU visibility, client activity and local configuration. Print suggested next steps without changing settings. |
-| `cargo run --locked -- shadow --monitor-port 8787` | [Simulate automatic assignments](docs/market.md#shadow-scheduler) using a running monitor with market quotes and benchmark reports. |
+| `cargo run --locked -- shadow --monitor-port 8787` | [Simulate automatic assignments](docs/market.md#shadow-scheduler) using a running monitor with market quotes and benchmark reports. Review cumulative estimates and [resume from SQLite](docs/market.md#history-and-recovery). |
 | `cargo run --locked -- monitor` | A Linux dashboard with per-GPU power, temperature, utilization, VRAM, video engines and process counts. The last minute stays in memory. |
 | `cargo run --locked -- serve` | A hardware-independent viewer for the handoff replay and mining lab. |
 | `cargo run --locked -- simulate` | Replay a multi-GPU owner handoff, interrupted background work and recovery. Print the decision history and simulated ledger. |
@@ -78,7 +78,7 @@ Open [Dry run](http://127.0.0.1:8787/dry-run) from either viewer. Reserve both s
 | Local tools | CLI, scenario viewer and an optional bearer-authenticated simulation API. |
 | Linux diagnostic | `cargo run --locked -- inspect` reads one sample from `/usr/bin/nvidia-smi`. Output contains device UUIDs. Redact before sharing. |
 
-The simulator uses two synthetic 16 GiB devices. The NVML monitor was tested on Linux x86-64 with two RTX 5060 Ti cards. The hardware check matched both devices to the independent diagnostic by UUID, model, memory and power limit. The separate shadow scheduler uses live observations and in-memory simulated assignments. The scenario journal remains synthetic. Other hardware remains unverified.
+The simulator uses two synthetic 16 GiB devices. The NVML monitor was tested on Linux x86-64 with two RTX 5060 Ti cards. The hardware check matched both devices to the independent diagnostic by UUID, model, memory and power limit. The separate shadow scheduler uses live observations and a separate local SQLite ledger for simulated assignments. The scenario journal remains synthetic. Other hardware remains unverified.
 
 ## Where to go next
 

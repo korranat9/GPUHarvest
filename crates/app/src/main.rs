@@ -121,7 +121,13 @@ enum Command {
         port: u16,
     },
     /// Simulate automatic scheduling against a trusted local GPUHarvest monitor.
-    Shadow(shadow::Options),
+    Shadow {
+        #[command(flatten)]
+        options: shadow::Options,
+        /// Local SQLite file for this monitor's simulated history and totals.
+        #[arg(long, default_value = "shadow.db")]
+        ledger: PathBuf,
+    },
     /// Start the local scenario viewer and optional authenticated simulator API.
     Serve {
         #[command(flatten)]
@@ -289,7 +295,7 @@ async fn main() -> Result<()> {
             anyhow::ensure!(!dry_run, "monitor requires live hardware access");
             return api::monitor(port, show_trial, market.load()?).await;
         }
-        Command::Shadow(options) => return shadow::serve(options).await,
+        Command::Shadow { options, ledger } => return shadow::serve(options, &ledger).await,
         Command::Serve { port, market } => {
             anyhow::ensure!(!dry_run, "serve does not support --dry-run");
             return api::serve(port, &db, market.load()?).await;

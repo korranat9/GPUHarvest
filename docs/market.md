@@ -101,9 +101,9 @@ Run the scheduler on the same host or use a [local SSH forward](monitoring.md) t
 gpuharvest shadow --monitor-port 8787 --port 8788 --tariff-milli-thb-kwh 4300 --fee-bps 0
 ```
 
-Open [GPU assignments](http://127.0.0.1:8788). The worker runs with the browser closed. Stop it with Ctrl+C to discard assignments and the last 32 transitions. The Market page's form only affects that page. Restart the worker to change scheduler costs.
+Open [GPU assignments](http://127.0.0.1:8788). The worker runs with the browser closed. Stop it with Ctrl+C. The [shadow ledger](#history-and-recovery) persists across restarts. The Market page's form only affects that page. Restart the worker to change scheduler costs.
 
-- Every half second the worker reads the monitor's cached reports, quotes and telemetry over loopback. It never starts a miner, sends commands, reserves hardware or changes another process. A release clears only an in-memory assignment.
+- Every half second the worker reads the monitor's cached reports, quotes and telemetry over loopback. It never starts a miner, sends commands, reserves hardware or changes another process. A release ends a simulated assignment.
 - Only a ready card with zero processes can take the highest positive estimated daily margin. A resident graphics or compute context protects the card even at zero utilization. A missing profile leaves that device idle.
 - A profitable incumbent switches after at least ten minutes when the gain exceeds both 1 THB/day and 5%. A loss or zero margin bypasses those limits. The projection assumes zero switching cost.
 - At the first observed owner activity, unsafe temperature or unknown health, that GPU yields immediately. Other eligible GPUs continue. The next ready observation triggers a fresh choice. Sampling can miss activity between readings.
@@ -113,4 +113,26 @@ Read the latest decisions and transitions locally with the following command. A 
 
 ```sh
 curl -fsS -H 'X-GPUHarvest: shadow' http://127.0.0.1:8788/api/v1/shadow
+```
+
+## History and recovery
+
+The shadow worker creates `shadow.db` in the working directory by default. Choose an explicit local path with `--ledger` for predictable restarts. This file is separate from the scenario simulator's `--db`. Use one private local file per monitor and stable device mapping. The ledger checks the monitor port, which cannot identify a machine behind an SSH tunnel. Start a new ledger after changing hardware or redirecting the tunnel.
+
+```sh
+gpuharvest shadow --monitor-port 8787 --ledger workstation.db --tariff-milli-thb-kwh 4300 --fee-bps 0
+```
+
+Repeat the command after a restart. Supply the intended cost settings on every launch. Past totals retain their original rates. A single writer holds the adjacent lock file. Keep that file in place and use SQLite's backup facility for a live backup.
+
+- **Accumulated estimates** shows gross revenue, fees, electricity, net THB, GPU-hours and kWh. Expand a device with recorded runtime for its breakdown. Two assigned cards running for an hour contribute two GPU-hours. Protected and idle cards add nothing.
+- **Assignment history** shows the latest 32 starts, switches and releases with local timestamps and reasons. Select **Browse history** for older pages. Entries remain in SQLite until you remove the ledger. Earlier in-memory sessions cannot be imported.
+- Each validated interval uses the preceding assignment's estimated daily rates multiplied by elapsed milliseconds divided by 86,400,000. The worker accumulates integer rate-time products before converting to THB. Energy uses benchmark watts multiplied by elapsed milliseconds divided by 3,600,000,000 for kWh. These are simulated board-level estimates, excluding the rest of the machine.
+- Repeated samples do not add another interval. The worker drops intervals across missing inputs, sampling gaps, expired observations and restarts. At most the uncommitted interval is lost on a crash. An SQLite transaction commits the checkpoint and transitions together before publishing a decision. A failed commit stops scheduling and makes the live endpoint unavailable.
+- Recovery restores totals, history and previous assignments with elapsed dwell time. The first new observation must pass the normal market, benchmark and device checks before an assignment can continue. Existing work takes priority. The worker never replays hardware commands or charges for downtime.
+
+The live response includes `ledger.total`, `ledger.devices`, `ledger.saved_ms` and `ledger.restored_ms`. The latter is null for a new ledger. Fetch history as newest-first pairs of ID and transition. Append `?before=ID` using the last returned ID to read the next page.
+
+```sh
+curl -fsS -H 'X-GPUHarvest: shadow' http://127.0.0.1:8788/api/v1/shadow/history
 ```

@@ -1,0 +1,40 @@
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.metrics div {
+  padding: 14px;
+  background: #f3f7f4;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.metrics div:last-child {
+  background: #dff4ea;
+}
+.metrics strong {
+  display: block;
+  font-size: 21px;
+  margin-top: 5px;
+}
+#runtime,
+summary {
+  margin: 12px 0;
+  color: #345750;
+  font: 13px/1.6 var(--mono);
+}
+summary {
+  cursor: pointer;
+}
+#runtime {
+  font-weight: 600;
+}
+#changes p {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+  margin: 0 0 10px;
+}
+#page-status:empty {
+  display: none;
+}
