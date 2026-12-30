@@ -86,3 +86,31 @@ The second command models a combined 1% fee. Include only costs that are not alr
 The CLI fetches once. With `--market`, one server thread polls every 120 seconds. Browser requests only read that cache. A failed refresh clears the quote. Provider HTTP dates are observation proxies, not trade timestamps. The older response expires after five minutes. Future dates beyond 30 seconds and reports at least 24 hours old are rejected.
 
 Paying rates are quantized to femto-BTC. Gross THB equals the rate in BTC multiplied by H/s divided by one billion, then multiplied by the BTC/THB bid. Daily board electricity is watts times 24 divided by 1,000, multiplied by the tariff. Gross rounds down and expenses round up to milli-THB. The break-even tariff uses gross less entered fees. This model excludes power outside the GPU, startup, slippage, downtime, rejected work, payout thresholds and taxes. It estimates a hashpower sale over 24 hours at unchanged rates. It cannot establish pool revenue or actual earnings.
+
+## Shadow scheduler
+
+Use two terminals to see what the scheduler would choose. Start a Linux monitor with real, recent [benchmark reports](#offline-lolminer-benchmark) for the same GPU indices. Supply at most one report per device and algorithm. Confirm index mappings after any configuration change. Reports lack stable hardware identities.
+
+```sh
+gpuharvest monitor --market --market-report etc.json --market-report ergo.json
+```
+
+Run the scheduler on the same host or use a [local SSH forward](monitoring.md) to the trusted monitor. Keep clocks synchronized. Substitute the forwarded port and your own costs. The defaults below represent 4.30 THB/kWh and 0% fees.
+
+```sh
+gpuharvest shadow --monitor-port 8787 --port 8788 --tariff-milli-thb-kwh 4300 --fee-bps 0
+```
+
+Open [GPU assignments](http://127.0.0.1:8788). The worker runs with the browser closed. Stop it with Ctrl+C to discard assignments and the last 32 transitions. The Market page's form only affects that page. Restart the worker to change scheduler costs.
+
+- Every half second the worker reads the monitor's cached reports, quotes and telemetry over loopback. It never starts a miner, sends commands, reserves hardware or changes another process. A release clears only an in-memory assignment.
+- Only a ready card with zero processes can take the highest positive estimated daily margin. A resident graphics or compute context protects the card even at zero utilization. A missing profile leaves that device idle.
+- A profitable incumbent switches after at least ten minutes when the gain exceeds both 1 THB/day and 5%. A loss or zero margin bypasses those limits. The projection assumes zero switching cost.
+- At the first observed owner activity, unsafe temperature or unknown health, that GPU yields immediately. Other eligible GPUs continue. The next ready observation triggers a fresh choice. Sampling can miss activity between readings.
+- A failed input, skipped telemetry sequence, sample age of three seconds, expired quote, invalid report, duplicate mapping or fixture releases all assignments. Recovery requires fresh valid inputs. Reports expire after 24 hours. Load new measurements into the monitor to continue.
+
+Read the latest decisions and transitions locally with the following command. A null view means the scheduler has suspended assignments. HTTP 503 means no fresh snapshot is available.
+
+```sh
+curl -fsS -H 'X-GPUHarvest: shadow' http://127.0.0.1:8788/api/v1/shadow
+```

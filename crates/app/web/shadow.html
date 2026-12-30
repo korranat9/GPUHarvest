@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GPUHarvest · Shadow scheduler</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/shadow.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <strong
+          ><svg width="30" height="32" viewBox="0 0 30 32" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M1 9 14 2v7L1 16zm0 11 13-7v7L1 27zm16-7 12-7v7l-12 7zm0 11 12-7v7l-12 7z"
+            /></svg
+          >GPUHarvest</strong
+        ><span class="badge">Simulation only</span>
+      </nav>
+    </header>
+    <main>
+      <div class="heading">
+        <div>
+          <small>Automatic scheduling</small>
+          <h1>GPU assignments</h1>
+        </div>
+      </div>
+      <p role="status" id="summary">Waiting for the monitor…</p>
+      <section id="devices" aria-label="Simulated assignments"></section>
+      <section class="player">
+        <small>NiceHash · Bitkub</small>
+        <h2>Decision inputs</h2>
+        <p id="inputs"></p>
+        <div id="time"></div>
+      </section>
+      <section class="player">
+        <small>Last 32 transitions</small>
+        <h2>Assignment history</h2>
+        <div id="changes"></div>
+      </section>
+      <footer>
+        Read-only monitor · Simulated mining · No hardware control
+      </footer>
+    </main>
+  </body>
+</html>

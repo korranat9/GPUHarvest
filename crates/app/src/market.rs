@@ -106,7 +106,7 @@ struct Ticker {
     highest_bid: String,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Quote {
     pub nicehash_date_s: u64,
     pub bitkub_date_s: u64,
@@ -234,15 +234,24 @@ pub struct Inputs {
 
 #[derive(Serialize)]
 pub struct Projection {
-    device: u32,
+    pub device: u32,
     algorithm: Algorithm,
     gross_milli_thb_day: u32,
+    #[serde(skip)]
+    pub profile: Profile,
     estimate: gpuharvest_core::economics::Estimate,
 }
 
 impl Quote {
     pub fn fresh(&self, at: u64) -> bool {
-        at < self.expires_s && self.nicehash_date_s.max(self.bitkub_date_s) <= at.saturating_add(30)
+        self.expires_s
+            == self
+                .nicehash_date_s
+                .min(self.bitkub_date_s)
+                .saturating_add(TTL)
+            && (1..=100_000_000_000).contains(&self.btc_bid_satang)
+            && at < self.expires_s
+            && self.nicehash_date_s.max(self.bitkub_date_s) <= at.saturating_add(30)
     }
 
     pub fn project(&self, input: &Inputs, at: u64) -> Result<Vec<Projection>> {
@@ -281,6 +290,7 @@ impl Quote {
                     algorithm,
                     gross_milli_thb_day: profile.gross_milli_thb_day,
                     estimate: profile.estimate(input.tariff_milli_thb_kwh, false),
+                    profile,
                 })
             })
             .collect()

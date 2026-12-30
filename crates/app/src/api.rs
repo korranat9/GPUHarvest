@@ -138,7 +138,7 @@ async fn dry_run(Json(script): Json<crate::dry_run::Script>) -> Response {
     }
 }
 
-fn local(headers: &axum::http::HeaderMap, key: &str) -> bool {
+pub(crate) fn local(headers: &axum::http::HeaderMap, key: &str) -> bool {
     let host = headers
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
@@ -351,7 +351,7 @@ fn public_routes(market: crate::market::Feed) -> Router {
         )
 }
 
-fn with_headers(app: Router) -> Router {
+pub(crate) fn with_headers(app: Router) -> Router {
     app.layer(DefaultBodyLimit::max(8192))
         .layer(middleware::from_fn(async |request: Request, next: Next| {
             let mut response = next.run(request).await;
