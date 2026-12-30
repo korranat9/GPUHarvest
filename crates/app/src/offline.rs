@@ -10,7 +10,7 @@ use nvml_wrapper::{
     enum_wrappers::device::{ComputeMode, TemperatureSensor},
 };
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{Read, Seek},
     os::unix::fs::PermissionsExt,
@@ -45,7 +45,10 @@ pub struct Options {
     pub execute: bool,
 }
 
+#[derive(Clone)]
 struct Sample {
+    clients: BTreeMap<u32, u64>,
+    started: Instant,
     uuid: String,
     minor: u32,
     limit: u32,
@@ -58,6 +61,7 @@ struct Sample {
 }
 
 fn read(nvml: &Nvml, gpu: u32) -> Result<Sample> {
+    let started = Instant::now();
     let d = nvml.device_by_index(gpu)?;
     ensure!(
         d.compute_mode()? == ComputeMode::Default,
@@ -68,7 +72,9 @@ fn read(nvml: &Nvml, gpu: u32) -> Result<Sample> {
         d.encoder_utilization()?.utilization == 0 && d.decoder_utilization()?.utilization == 0,
         "video engines active"
     );
-    Ok(Sample {
+    let mut sample = Sample {
+        clients: BTreeMap::new(),
+        started,
         uuid: d.uuid()?,
         minor: d.minor_number()?,
         limit: d.power_management_limit()?,
@@ -86,17 +92,89 @@ fn read(nvml: &Nvml, gpu: u32) -> Result<Sample> {
         power: d.power_usage()?,
         temp: d.temperature(TemperatureSensor::Gpu)?,
         busy: u.gpu > 5 || u.memory > 5,
-    })
+    };
+    for &pid in sample.compute.union(&sample.graphics) {
+        let stat = fs::read_to_string(format!("/proc/{pid}/stat"))?;
+        sample.clients.insert(pid, start_ticks(&stat)?);
+    }
+    ensure!(
+        started.elapsed() < Duration::from_secs(1),
+        "stale GPU telemetry"
+    );
+    Ok(sample)
+}
+
+// comm may contain whitespace and closing parentheses. Field 22 is starttime.
+fn start_ticks(stat: &str) -> Result<u64> {
+    Ok(stat
+        .rsplit_once(')')
+        .context("missing process name")?
+        .1
+        .split_whitespace()
+        .nth(19)
+        .context("missing process start time")?
+        .parse()?)
+}
+
+fn required_mib(algorithm: &str) -> u64 {
+    if algorithm == "AUTOLYKOS2" {
+        15000
+    } else {
+        8192
+    }
+}
+
+pub fn preflight(gpu: u32, algorithm: &str) -> Result<serde_json::Value> {
+    let nvml = Nvml::init()?;
+    let base = read(&nvml, gpu)?;
+    let mut reasons = BTreeSet::new();
+    reasons.extend(base.blockers(algorithm, false));
+    let mut now = base.clone();
+    for _ in 0..4 {
+        sleep(POLL);
+        now = read(&nvml, gpu)?;
+        if base.matches(&now).is_err() || base.compute != now.compute || now.free < base.free {
+            reasons.insert("baseline_changed");
+        }
+        reasons.extend(now.blockers(algorithm, false));
+    }
+    Ok(
+        serde_json::json!({"gpu":gpu,"uuid":now.uuid,"algorithm":algorithm,"ready":reasons.is_empty(),"blockers":reasons,
+            "sample_age_ms":now.started.elapsed().as_millis(),"free_mib":now.free/MIB,"required_mib":required_mib(algorithm),
+            "temperature_c":now.temp,"start_below_c":60,"headroom_c":60_i64-i64::from(now.temp),
+            "compute_pids":now.compute,"graphics_pids":now.graphics,"start_ticks":now.clients,"power_limit_mw":now.limit,"executed":false}),
+    )
 }
 
 impl Sample {
+    fn blockers(&self, algorithm: &str, allow_resident: bool) -> Vec<&'static str> {
+        let mut reasons = Vec::new();
+        if !allow_resident && !self.clients.is_empty() {
+            reasons.push("resident_clients");
+        }
+        if self.busy {
+            reasons.push("busy");
+        }
+        if self.temp >= 60 {
+            reasons.push("temperature");
+        }
+        if self.free < required_mib(algorithm) * MIB {
+            reasons.push("memory");
+        }
+        reasons
+    }
     fn matches(&self, now: &Self) -> Result<()> {
         ensure!(
             self.uuid == now.uuid && self.minor == now.minor && self.limit == now.limit,
             "device or power limit changed"
         );
         ensure!(
-            self.graphics == now.graphics && self.compute.is_subset(&now.compute),
+            self.graphics == now.graphics
+                && self.compute.is_subset(&now.compute)
+                && self
+                    .clients
+                    .iter()
+                    .all(|(pid, ticks)| now.clients.get(pid) == Some(ticks)),
             "resident GPU clients changed"
         );
         Ok(())
@@ -251,6 +329,41 @@ fn rapid_rise(previous: u32, current: u32) -> bool {
     current >= 67 && current.saturating_sub(previous) >= 3
 }
 
+fn check_worker(
+    base: &Sample,
+    now: &Sample,
+    supervisor: u32,
+    previous_temp: u32,
+    seen: Option<(u32, u64)>,
+) -> Result<Option<(u32, u64)>> {
+    ensure!(
+        now.started.elapsed() < Duration::from_secs(1),
+        "stale GPU telemetry"
+    );
+    base.matches(&now)?;
+    ensure!(
+        now.temp < 72 && now.free > 2048 * MIB,
+        "temperature or memory guard reached"
+    );
+    ensure!(
+        !rapid_rise(previous_temp, now.temp),
+        "temperature rising quickly near the thermal limit"
+    );
+
+    let mut other = now.compute.difference(&base.compute);
+    let Some(&pid) = other.next() else {
+        return Ok(None);
+    };
+    let ticks = *now.clients.get(&pid).context("missing worker identity")?;
+    ensure!(
+        other.next().is_none()
+            && owned(pid, supervisor)?
+            && seen.is_none_or(|id| id == (pid, ticks)),
+        "unknown compute client"
+    );
+    Ok(Some((pid, ticks)))
+}
+
 fn monitor(
     supervisor: u32,
     state: &State,
@@ -267,25 +380,10 @@ fn monitor(
 
         let t = Instant::now();
         let now = read(nvml, opts.gpu)?;
-        base.matches(&now)?;
-        ensure!(
-            now.temp < 72 && now.free > 2048 * MIB,
-            "temperature or memory guard reached"
-        );
-        ensure!(
-            !rapid_rise(previous_temp, now.temp),
-            "temperature rising quickly near the thermal limit"
-        );
+        let worker = check_worker(base, &now, supervisor, previous_temp, seen)?;
         previous_temp = now.temp;
-        let mut other = now.compute.difference(&base.compute);
-        if let Some(&pid) = other.next() {
-            ensure!(
-                other.next().is_none()
-                    && owned(pid, supervisor)?
-                    && seen.is_none_or(|id| id == pid),
-                "unknown compute client"
-            );
-            seen = Some(pid);
+        if let Some(identity) = worker {
+            seen = Some(identity);
             if start.elapsed() >= Duration::from_secs(WARMUP) {
                 power.push((now.power, now.temp));
             }
@@ -309,21 +407,8 @@ pub fn run(opts: Options) -> Result<serde_json::Value> {
     ensure!(Path::new("/usr/bin/bwrap").is_file(), "Bubblewrap required");
     let nvml = Nvml::init()?;
     let base = read(&nvml, opts.gpu)?;
-    ensure!(
-        opts.allow_resident || (base.compute.is_empty() && base.graphics.is_empty()),
-        "resident GPU clients detected"
-    );
-    ensure!(
-        base.free
-            >= (if opts.algorithm == "AUTOLYKOS2" {
-                15000
-            } else {
-                8192
-            }) * MIB
-            && base.temp < 60
-            && !base.busy,
-        "insufficient idle headroom"
-    );
+    let reasons = base.blockers(&opts.algorithm, opts.allow_resident);
+    ensure!(reasons.is_empty(), "GPU blocked: {reasons:?}");
     if !opts.execute {
         return Ok(
             serde_json::json!({"verified_sha256":DIGEST,"gpu":opts.gpu,"algorithm":opts.algorithm,"executed":false}),
@@ -434,6 +519,98 @@ fn speeds(text: &str, algorithm: Algorithm) -> Result<Vec<u64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identity_and_capacity_are_checked_independently() -> Result<()> {
+        let ticks = start_ticks(&fs::read_to_string("/proc/self/stat")?)?;
+        assert!(ticks > 0);
+        assert_eq!(
+            start_ticks(&format!("10 (a ) b) {}42", "0 ".repeat(19)))?,
+            42
+        );
+        assert!(start_ticks("missing").is_err());
+        let mut base = idle();
+        assert!(base.blockers("AUTOLYKOS2", false).is_empty());
+        base.compute.insert(7);
+        base.clients.insert(7, ticks);
+        assert_eq!(base.blockers("ETCHASH", false), ["resident_clients"]);
+        let mut now = base.clone();
+        now.clients.insert(7, ticks + 1);
+        assert!(base.matches(&now).is_err());
+        now.free -= 1;
+        now.busy = true;
+        now.temp = 60;
+        assert_eq!(
+            now.blockers("AUTOLYKOS2", true),
+            ["busy", "temperature", "memory"]
+        );
+        assert_eq!(now.blockers("ETCHASH", true), ["busy", "temperature"]);
+        Ok(())
+    }
+
+    fn idle() -> Sample {
+        Sample {
+            clients: BTreeMap::new(),
+            started: Instant::now(),
+            uuid: "GPU-test".into(),
+            minor: 0,
+            limit: 150000,
+            free: 15000 * MIB,
+            compute: BTreeSet::new(),
+            graphics: BTreeSet::new(),
+            power: 10000,
+            temp: 59,
+            busy: false,
+        }
+    }
+
+    #[test]
+    fn arrival_during_observation_stops_only_our_worker() -> Result<()> {
+        let mut owner = Worker(Command::new("/usr/bin/sleep").arg("10").spawn()?);
+        let child = Worker(Command::new("/usr/bin/sleep").arg("10").spawn()?);
+        let pid = child.0.id();
+        let base = idle();
+        let result = supervise(child, Duration::from_secs(2), |worker| {
+            let mut now = base.clone();
+            now.compute.insert(worker);
+            now.clients.insert(worker, 1);
+            let seen = check_worker(&base, &now, worker, 59, None)?;
+            ensure!(seen == Some((worker, 1)), "worker not observed");
+            now.compute.insert(owner.0.id());
+            now.clients.insert(owner.0.id(), 2);
+            check_worker(&base, &now, worker, 59, seen)
+        });
+        assert_eq!(result.unwrap_err().to_string(), "unknown compute client");
+        assert!(!Path::new(&format!("/proc/{pid}")).exists());
+        assert!(owner.0.try_wait()?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn slow_or_overheated_sample_interrupts_work() {
+        let base = idle();
+        let mut now = base.clone();
+        now.started -= Duration::from_secs(2);
+        assert!(check_worker(&base, &now, 1, 59, None).is_err());
+        now.started = Instant::now();
+        now.temp = 68;
+        assert!(check_worker(&base, &now, 1, 64, None).is_err());
+    }
+
+    #[test]
+    fn cancellation_reaps_only_the_owned_worker() -> Result<()> {
+        let mut other = Worker(Command::new("/usr/bin/sleep").arg("10").spawn()?);
+        for reason in ["telemetry lost", "operator pause", "disconnect"] {
+            let child = Worker(Command::new("/usr/bin/sleep").arg("10").spawn()?);
+            let pid = child.0.id();
+            let result: Result<()> =
+                supervise(child, Duration::from_secs(2), |_| anyhow::bail!(reason));
+            assert_eq!(result.unwrap_err().to_string(), reason);
+            assert!(!Path::new(&format!("/proc/{pid}")).exists());
+            assert!(other.0.try_wait()?.is_none());
+        }
+        Ok(())
+    }
 
     #[test]
     fn rapid_heating_stops_before_cutoff() {

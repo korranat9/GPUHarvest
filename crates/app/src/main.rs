@@ -9,6 +9,7 @@ mod miner;
 mod offline;
 mod pearl;
 mod shadow;
+mod shares;
 mod simulator;
 mod store;
 #[cfg(any(target_os = "linux", test))]
@@ -45,6 +46,8 @@ struct Cli {
 enum Command {
     /// Check the bundled handoff without accessing hardware.
     Doctor,
+    /// Summarize lolMiner share messages from standard input.
+    MinerShares,
     /// Verify a Linux lolMiner 1.98a binary without executing it.
     MinerCheck {
         binary: PathBuf,
@@ -52,6 +55,14 @@ enum Command {
     /// Check a pinned lolMiner binary or run a single offline GPU experiment.
     #[cfg(all(target_os = "linux", feature = "miner-bench"))]
     MinerBench(offline::Options),
+    /// Report physical GPU readiness without starting a worker.
+    #[cfg(all(target_os = "linux", feature = "miner-bench"))]
+    MinerPreflight {
+        #[arg(long)]
+        gpu: u32,
+        #[arg(long, value_parser = ["AUTOLYKOS2", "ETCHASH"])]
+        algorithm: String,
+    },
     /// Read one single-algorithm Rigel snapshot from loopback.
     MinerStats {
         #[arg(long)]
@@ -196,6 +207,10 @@ async fn main() -> Result<()> {
     } = Cli::parse();
     let event = match command {
         #[cfg(all(target_os = "linux", feature = "miner-bench"))]
+        Command::MinerPreflight { gpu, algorithm } => {
+            return print_json(&offline::preflight(gpu, &algorithm)?);
+        }
+        #[cfg(all(target_os = "linux", feature = "miner-bench"))]
         Command::MinerBench(options) => {
             anyhow::ensure!(
                 !(dry_run && options.execute),
@@ -243,6 +258,7 @@ async fn main() -> Result<()> {
                 &serde_json::json!({"verified_sha256":binary::DIGEST,"executed":false,"release":"lolMiner 1.98a Linux"}),
             );
         }
+        Command::MinerShares => return print_json(&shares::summarize(std::io::stdin().lock())?),
         Command::Doctor => {
             let events: Vec<Event> = serde_json::from_str(simulator::DEMO)?;
             let frames = simulator::replay(&events)?;

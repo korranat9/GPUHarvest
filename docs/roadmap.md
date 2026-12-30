@@ -24,8 +24,10 @@ This is a development preview. Each stage needs its own tests and review before 
 - [x] Persist shadow history and pause state. Review daily and monthly estimates, 24-hour previews and 7/30-day replay coverage.
 - [x] Add optional PEARL pricing for scenario comparison. Yield and power still require operator input.
 - [x] Verify a pinned executable offline. A separate supervised Ergo pool trial observed one accepted share and a protective stop. This establishes connectivity only.
-- [ ] Build a single-device preflight report covering UUID, client identities, thermal headroom, free memory and telemetry age. Reject unknown clients by default.
-- [ ] Test a bounded supervisor with a fake worker first. Cover client arrival, telemetry loss, watchdog expiry, disconnect, child cleanup and crash recovery. Never resume live work automatically after restart.
+- [x] Build a single-device preflight report covering UUID, client identities, thermal headroom, free memory and telemetry age. Reject unknown clients by default.
+- [x] Exercise the offline watchdog with sleep workers, simulated client arrival, stale readings and cancellation. Check sandbox parent loss on Linux.
+- [x] Summarize accepted and rejected share messages from private logs without storing raw text.
+- [ ] Test end-to-end disconnect, restart and operator pause with a supervised worker. Never resume live work automatically after restart.
 - [ ] Verify explicit opt-in, emergency stop and owner reclaim on hardware. Compare client identities, memory and power limits before and after each run.
 - [ ] Reconcile accepted and rejected shares with pool records and measured energy before reporting realized income. Keep estimates separate.
 

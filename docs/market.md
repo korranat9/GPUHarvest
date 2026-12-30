@@ -210,3 +210,43 @@ Local clients can send a JSON object with `device`, `gross_milli_thb_day`, `watt
 **Pause simulation** persists in the shadow ledger. The worker applies the change on its next planning cycle. Resume checks current telemetry and policy restrictions again. This control cannot stop external processes. Local clients can post `{"paused":true}` or `{"paused":false}` to `/api/v1/shadow/pause` with the shadow header. Check the snapshot for the applied state.
 
 Run `gpuharvest miner-check /path/to/lolMiner` to compare a local file with the pinned Linux 1.98a SHA-256 digest without executing it. A mismatch returns a nonzero exit code. The Linux offline benchmark independently verifies the bytes it stages. A match alone says nothing about GPU readiness or pool connectivity.
+
+## Linux preflight
+
+Build with `--features miner-bench`. Check each card before reserving it.
+
+```sh
+gpuharvest miner-preflight --gpu 0 --algorithm AUTOLYKOS2
+gpuharvest miner-preflight --gpu 1 --algorithm ETCHASH
+```
+
+The command reads five NVML samples about 250 ms apart. JSON includes the GPU UUID,
+free memory, start temperature margin, power limit, client PIDs and Linux process
+start ticks. Keep the report local. An idle desktop still counts as a resident client.
+A successful command means the check completed. Require `ready: true` and verify
+the UUID before proceeding. A failed query or missing process identity means
+readiness is unknown. Never reuse an old report as permission to launch.
+
+The benchmark checks again at launch and tracks process start times to detect
+PID reuse. It aborts on slow telemetry (one second per query), lost resident
+contexts or an unexpected compute client. A watchdog enforces the outer deadline.
+Run `python3 scripts/check-sandbox.py` on Linux to test Bubblewrap parent loss
+using a short sleep process without GPU access. The test kills only its own
+Python helper and waits for the sandbox output pipe to close.
+
+## Share observations
+
+```sh
+gpuharvest miner-shares < session.log
+```
+
+The command accepts up to 16 MiB from standard input. It counts recognized
+lolMiner lines such as `GPU 0: Share accepted (94 ms)` and `GPU 0: Share rejected`.
+It returns per-miner device counts, maximum observed acceptance latency and a
+count of unrecognized share lines. ANSI colors are stripped. The report omits
+raw text, pool addresses and credentials. Keep original logs private.
+
+A miner-local device number can differ from the physical NVML index inside a
+sandbox. Use a single session per report. Repeated lines count repeatedly.
+Missing lines and unsupported formats can undercount activity. Compare against
+pool records separately before drawing conclusions about payment.
