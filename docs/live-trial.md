@@ -90,3 +90,8 @@ Check **Last share** and the provider timestamp before comparing an observation
 with a run. Pool counters can include unrelated workers and rolling windows.
 An unchanged payment count does not establish that a reward is due. Confirm
 payments in your own wallet before recording received funds.
+
+Select an earlier observation to compare counters with the latest check.
+A decrease may reflect a reset or a rolling window. **Export pool checks**
+downloads up to ten observations in UTC with raw amounts. Unreported amounts
+are blank. The export excludes the address, account digest and worker names.

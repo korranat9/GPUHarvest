@@ -663,6 +663,77 @@ $("quotePrl").onclick = async () => {
   }
 };
 
+function comparePoolChecks(history) {
+  const [current, ...prior] = history;
+  const block = document.createElement("div");
+  const selector = document.createElement("select");
+  selector.setAttribute("aria-label", "Earlier pool observation");
+  for (const r of prior) selector.add(new Option(stamp(r.updatedAt)));
+  const summary = line("div", "");
+  summary.setAttribute("aria-live", "polite");
+  const render = () => {
+    const from = prior[selector.selectedIndex];
+    const change = (a, b) => {
+      if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b)) return "—";
+      const n = a - b;
+      return n > 0 ? "+" + n : String(n);
+    };
+    summary.replaceChildren();
+    for (const [label, delta] of [
+      ["Valid shares", change(current.sharesValid, from.sharesValid)],
+      ["Stale shares", change(current.sharesStale, from.sharesStale)],
+      ["Invalid shares", change(current.sharesInvalid, from.sharesInvalid)],
+      ["Unpaid balance", change(current.stats.balance, from.stats.balance)],
+      ["Reported paid amount", change(current.stats.paid, from.stats.paid)],
+      ["Payment count", change(current.paymentsTotal, from.paymentsTotal)],
+    ]) {
+      const row = line("div", "", "row");
+      row.append(line("span", label), line("strong", delta));
+      summary.append(row);
+    }
+  };
+  selector.onchange = render;
+  render();
+  const download = line("button", "Export pool checks");
+  download.type = "button";
+  download.onclick = () => {
+    const csv = [
+      "observed_utc,valid,stale,invalid,reward_24h_raw,balance_raw,immature_raw,paid_raw,payment_count",
+      ...history.map((r) =>
+        [
+          new Date(r.updatedAt).toISOString(),
+          r.sharesValid,
+          r.sharesStale,
+          r.sharesInvalid,
+          r["24hreward"],
+          r.stats.balance,
+          r.stats.immature,
+          r.stats.paid,
+          r.paymentsTotal,
+        ].join(","),
+      ),
+    ].join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "pool-checks.csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const controls = line("div", "", "fields");
+  controls.append(selector, download);
+  block.append(
+    line("h3", "Change since earlier check"),
+    controls,
+    summary,
+    line(
+      "p",
+      "Account-wide changes can include other workers and counter resets. A change in shares does not confirm payment.",
+    ),
+  );
+  return block;
+}
+
 let poolExpiry;
 $("poolCheck").onclick = async () => {
   clearTimeout(poolExpiry);
@@ -714,6 +785,7 @@ $("poolCheck").onclick = async () => {
     }
     const earlier = history.slice(1);
     if (earlier.length) {
+      panel.append(comparePoolChecks(history));
       const details = document.createElement("details");
       details.append(
         line("summary", "Earlier pool checks · " + earlier.length),
